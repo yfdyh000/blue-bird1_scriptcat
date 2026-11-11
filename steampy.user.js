@@ -3,7 +3,7 @@
 // @name:zh-CN      SteamPy Plus
 // @name:en         SteamPy Plus
 // @namespace       https://github.com/blue-bird1/scriptcat/steampy-lowest-listing-price
-// @version         1.1.0.202611090821
+// @version         1.1.0.202611111328
 // @description     增强购买Steampy密钥的体验：价格筛选、满减可用挂单查看、低价挂单扫描、游戏清单管理，支持鼠标中键打开Steam页面。
 // @description:en  Enhance Steampy key purchasing: price filters, coupon-eligible listings, bargain listing scan, game list management, and middle-click to open Steam pages.
 // @match           https://steampy.com/*
@@ -1368,20 +1368,22 @@
       row.dataset.sortStatus = result.hit ? result.scarce ? 0 : 1 : 2;
       row.style.display = "none";
       const name = document.createElement("td");
-      name.style.cssText = "display:flex;align-items:center;padding:.06rem .1rem;border:1px solid #e8eaec;";
+      name.style.cssText = "padding:.06rem .1rem;border:1px solid #e8eaec;vertical-align:middle;";
       const gameId = gameIdOf(game);
       const appId = game?.appId;
       const nameText = gameNameOf(game);
+      const isDlc = game?.steamApp?.type === "dlc";
+      const displayName = isDlc ? `${nameText}（DLC）` : nameText;
       if (gameId) {
         const detailLink = document.createElement("a");
-        detailLink.textContent = nameText;
+        detailLink.textContent = displayName;
         detailLink.href = `https://steampy.com/cdkDetail?name=${region}&gameId=${gameId}`;
         detailLink.target = "_blank";
         detailLink.rel = "noopener noreferrer";
         detailLink.style.cssText = "color:#2d8cf0;text-decoration:none;";
         name.append(detailLink);
       } else {
-        name.textContent = nameText;
+        name.textContent = displayName;
       }
       if (appId) {
         const steamLink = document.createElement("a");
@@ -1389,7 +1391,7 @@
         steamLink.href = `https://store.steampowered.com/app/${appId}/`;
         steamLink.target = "_blank";
         steamLink.rel = "noopener noreferrer";
-        steamLink.style.cssText = "margin-left:auto;font-size:.11rem;text-decoration:none;color:#1a9fff;";
+        steamLink.style.cssText = "float:right;font-size:.11rem;text-decoration:none;color:#1a9fff;";
         name.append(steamLink);
       }
       const totalReviews = Number(game?.steamApp?.totalReviews);
@@ -1518,11 +1520,18 @@
       const useFilter = useFilterCheckbox?.checked !== false;
       const activeSpeed = speedSelect?.value || getValue?.(BARGAIN_SCAN_SPEED_KEY, "normal") || "normal";
       const speedPreset = SPEED_PRESETS[activeSpeed] || SPEED_PRESETS.normal;
-      let games = firstPageGames;
+      const games = [];
+      const appendGame = (game, cardIndex) => games.push({ game, cardIndex });
+      if (useFilter && typeof shouldShow === "function") {
+        firstPageGames.forEach((game, index) => {
+          if (shouldShow(game)) appendGame(game, index);
+        });
+      } else {
+        firstPageGames.forEach((game, index) => appendGame(game, index));
+      }
       if (pageCount > 1 && client?.fetchSteamGameKeyHot) {
         const searchForm = vm?.searchForm || {};
         const pageSize = Number(searchForm.pageSize) || firstPageCount || 30;
-        const collected = [...firstPageGames];
         for (let pageNumber = activeBasePageNumber + 1; pageNumber <= activeBasePageNumber + pageCount - 1; pageNumber += 1) {
           try {
             activeRequestCount += 1;
@@ -1531,13 +1540,12 @@
             const pageGames = pageResponse?.content ?? pageResponse?.result?.content ?? [];
             if (!Array.isArray(pageGames) || pageGames.length === 0) break;
             const usableGames = useFilter && typeof shouldShow === "function" ? pageGames.filter((game) => shouldShow(game)) : pageGames;
-            if (usableGames.length > 0) collected.push(...usableGames);
+            if (usableGames.length > 0) usableGames.forEach((game) => appendGame(game, -1));
           } catch {
             break;
           }
           await waitFor2(speedPreset.min);
         }
-        games = collected;
       }
       const total = games.length;
       renderProgress(0, total);
@@ -1551,7 +1559,8 @@
           const index = nextIndex;
           nextIndex += 1;
           if (index >= total) return;
-          const game = games[index];
+          const entry = games[index];
+          const game = entry.game;
           let result;
           if (client?.isTokenInvalid?.()) {
             result = { hit: false, reason: "AccessToken 已失效" };
@@ -1579,7 +1588,7 @@
           completed += 1;
           renderProgress(completed, total);
           renderRow(index, game, result, region);
-          if (index < firstPageCount) renderMarker(index, result);
+          if (entry.cardIndex >= 0) renderMarker(entry.cardIndex, result);
           if (client?.isTokenInvalid?.()) querying = false;
           if (querying && !rateLimited) {
             const delay = speedPreset.min + Math.random() * (speedPreset.max - speedPreset.min);

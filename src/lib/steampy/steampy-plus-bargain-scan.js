@@ -372,20 +372,22 @@ export function createSteamPyBargainScanController({
     row.dataset.sortStatus = result.hit ? (result.scarce ? 0 : 1) : 2;
     row.style.display = "none";
     const name = document.createElement("td");
-    name.style.cssText = "display:flex;align-items:center;padding:.06rem .1rem;border:1px solid #e8eaec;";
+    name.style.cssText = "padding:.06rem .1rem;border:1px solid #e8eaec;vertical-align:middle;";
     const gameId = gameIdOf(game);
     const appId = game?.appId;
     const nameText = gameNameOf(game);
+    const isDlc = game?.steamApp?.type === "dlc";
+    const displayName = isDlc ? `${nameText}（DLC）` : nameText;
     if (gameId) {
       const detailLink = document.createElement("a");
-      detailLink.textContent = nameText;
+      detailLink.textContent = displayName;
       detailLink.href = `https://steampy.com/cdkDetail?name=${region}&gameId=${gameId}`;
       detailLink.target = "_blank";
       detailLink.rel = "noopener noreferrer";
       detailLink.style.cssText = "color:#2d8cf0;text-decoration:none;";
       name.append(detailLink);
     } else {
-      name.textContent = nameText;
+      name.textContent = displayName;
     }
     if (appId) {
       const steamLink = document.createElement("a");
@@ -393,7 +395,7 @@ export function createSteamPyBargainScanController({
       steamLink.href = `https://store.steampowered.com/app/${appId}/`;
       steamLink.target = "_blank";
       steamLink.rel = "noopener noreferrer";
-      steamLink.style.cssText = "margin-left:auto;font-size:.11rem;text-decoration:none;color:#1a9fff;";
+      steamLink.style.cssText = "float:right;font-size:.11rem;text-decoration:none;color:#1a9fff;";
       name.append(steamLink);
     }
     const totalReviews = Number(game?.steamApp?.totalReviews);
@@ -526,11 +528,18 @@ export function createSteamPyBargainScanController({
     const useFilter = useFilterCheckbox?.checked !== false;
     const activeSpeed = speedSelect?.value || getValue?.(BARGAIN_SCAN_SPEED_KEY, "normal") || "normal";
     const speedPreset = SPEED_PRESETS[activeSpeed] || SPEED_PRESETS.normal;
-    let games = firstPageGames;
+    const games = [];
+    const appendGame = (game, cardIndex) => games.push({ game, cardIndex });
+    if (useFilter && typeof shouldShow === "function") {
+      firstPageGames.forEach((game, index) => {
+        if (shouldShow(game)) appendGame(game, index);
+      });
+    } else {
+      firstPageGames.forEach((game, index) => appendGame(game, index));
+    }
     if (pageCount > 1 && client?.fetchSteamGameKeyHot) {
       const searchForm = vm?.searchForm || {};
       const pageSize = Number(searchForm.pageSize) || firstPageCount || 30;
-      const collected = [...firstPageGames];
       for (let pageNumber = activeBasePageNumber + 1; pageNumber <= activeBasePageNumber + pageCount - 1; pageNumber += 1) {
         try {
           activeRequestCount += 1;
@@ -541,13 +550,12 @@ export function createSteamPyBargainScanController({
           const usableGames = useFilter && typeof shouldShow === "function"
             ? pageGames.filter((game) => shouldShow(game))
             : pageGames;
-          if (usableGames.length > 0) collected.push(...usableGames);
+          if (usableGames.length > 0) usableGames.forEach((game) => appendGame(game, -1));
         } catch {
           break;
         }
         await waitFor(speedPreset.min);
       }
-      games = collected;
     }
     const total = games.length;
     renderProgress(0, total);
@@ -562,7 +570,8 @@ export function createSteamPyBargainScanController({
         const index = nextIndex;
         nextIndex += 1;
         if (index >= total) return;
-        const game = games[index];
+        const entry = games[index];
+        const game = entry.game;
         let result;
         if (client?.isTokenInvalid?.()) {
           result = { hit: false, reason: "AccessToken 已失效" };
@@ -590,7 +599,7 @@ export function createSteamPyBargainScanController({
         completed += 1;
         renderProgress(completed, total);
         renderRow(index, game, result, region);
-        if (index < firstPageCount) renderMarker(index, result);
+        if (entry.cardIndex >= 0) renderMarker(entry.cardIndex, result);
         if (client?.isTokenInvalid?.()) querying = false;
         if (querying && !rateLimited) {
           const delay = speedPreset.min
