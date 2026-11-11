@@ -95,6 +95,7 @@ export function createSteampyXbootClient(options = {}) {
       anonymous: false,
       responseType: requestOptions.responseType || "json",
       data: requestOptions.data,
+      signal: requestOptions.signal,
       ...xhrOverrides,
       headers: {
         ...buildSteampyXbootHeaders(getAccessToken(), requestOptions.referer),
@@ -198,17 +199,17 @@ export function createSteampyXbootClient(options = {}) {
     return requestJson(buildSearchUrl("/xboot/steamApp/list", params));
   }
 
-  async function fetchSteamGameKeyHot(params) {
-    return requestJson(buildSearchUrl("/xboot/steamGame/keyHot", params));
+  async function fetchSteamGameKeyHot(params, { signal } = {}) {
+    return requestJson(buildSearchUrl("/xboot/steamGame/keyHot", params), { signal });
   }
 
   async function fetchSteamGameByAppId(appId) {
     return requestJson(buildSearchUrl("/xboot/steamGame/searchByAppId", { appId }));
   }
 
-  async function fetchSteamGameDetail({ region = "cn", gameId }) {
+  async function fetchSteamGameDetail({ region = "cn", gameId, signal }) {
     const endpoints = getKeySaleEndpoints(region);
-    return requestJson(buildSearchUrl(`${endpoints.game}/getOne`, { gameId }));
+    return requestJson(buildSearchUrl(`${endpoints.game}/getOne`, { gameId }), { signal });
   }
 
   async function fetchKeySaleList({ region = "cn", gameId, pageNumber = 1, pageSize = 20 }) {

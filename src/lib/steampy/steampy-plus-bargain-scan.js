@@ -153,6 +153,7 @@ export function createSteamPyBargainScanController({
   let closeWaiters = [];
   let activeSortColumn = null;
   let activeSortOrder = "asc";
+  let queryAbortController = null;
 
   function gameList() {
     return Array.isArray(vm?.gameList) ? vm.gameList : [];
@@ -177,6 +178,8 @@ export function createSteamPyBargainScanController({
   function closePanel() {
     queryGeneration += 1;
     querying = false;
+    queryAbortController?.abort();
+    queryAbortController = null;
     const waiters = closeWaiters;
     closeWaiters = [];
     waiters.forEach((resolve) => resolve());
@@ -461,13 +464,13 @@ export function createSteamPyBargainScanController({
     if (activeSortColumn) sortTableRows();
   }
 
-  async function queryGame(game, region, config) {
+  async function queryGame(game, region, config, signal) {
     const gameId = gameIdOf(game);
     if (gameId === null || gameId === undefined || gameId === "") {
       return { hit: false, reason: "缺少 gameId" };
     }
     activeRequestCount += 1;
-    const detail = await client.fetchSteamGameDetail({ region, gameId });
+    const detail = await client.fetchSteamGameDetail({ region, gameId, signal });
     const average = Number(detail?.keyAveAmt);
     const enriched = {
       ...game,
@@ -516,6 +519,9 @@ export function createSteamPyBargainScanController({
     });
     const region = resolveRegion();
     const generation = ++queryGeneration;
+    queryAbortController?.abort();
+    queryAbortController = new AbortController();
+    const signal = queryAbortController.signal;
     rateLimited = false;
     const firstPageGames = gameList();
     const firstPageCount = firstPageGames.length;
@@ -543,7 +549,7 @@ export function createSteamPyBargainScanController({
       for (let pageNumber = activeBasePageNumber + 1; pageNumber <= activeBasePageNumber + pageCount - 1; pageNumber += 1) {
         try {
           activeRequestCount += 1;
-          const pageResponse = await client.fetchSteamGameKeyHot({ ...searchForm, pageNumber, pageSize });
+          const pageResponse = await client.fetchSteamGameKeyHot({ ...searchForm, pageNumber, pageSize }, { signal });
           activeLastCheckedPage = pageNumber;
           const pageGames = pageResponse?.content ?? pageResponse?.result?.content ?? [];
           if (!Array.isArray(pageGames) || pageGames.length === 0) break;
@@ -580,7 +586,7 @@ export function createSteamPyBargainScanController({
           const closePromise = new Promise((resolve) => closeWaiters.push(resolve));
           try {
             const outcome = await Promise.race([
-              queryGame(game, region, config).then((value) => ({ closed: false, value })),
+              queryGame(game, region, config, signal).then((value) => ({ closed: false, value })),
               closePromise.then(() => ({ closed: true })),
             ]);
             if (outcome.closed) return;
@@ -794,6 +800,8 @@ export function createSteamPyBargainScanController({
   function cleanup() {
     queryGeneration += 1;
     querying = false;
+    queryAbortController?.abort();
+    queryAbortController = null;
     clearMarkers();
     closeConfigPanel();
     button?.remove();

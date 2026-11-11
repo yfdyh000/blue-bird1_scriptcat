@@ -3,7 +3,7 @@
 // @name:zh-CN      SteamPy Plus
 // @name:en         SteamPy Plus
 // @namespace       https://github.com/blue-bird1/scriptcat/steampy-lowest-listing-price
-// @version         1.1.0.202611111328
+// @version         1.1.0.202611111624
 // @description     增强购买Steampy密钥的体验：价格筛选、满减可用挂单查看、低价挂单扫描、游戏清单管理，支持鼠标中键打开Steam页面。
 // @description:en  Enhance Steampy key purchasing: price filters, coupon-eligible listings, bargain listing scan, game list management, and middle-click to open Steam pages.
 // @match           https://steampy.com/*
@@ -1171,6 +1171,7 @@
     let closeWaiters = [];
     let activeSortColumn = null;
     let activeSortOrder = "asc";
+    let queryAbortController = null;
     function gameList() {
       return Array.isArray(vm?.gameList) ? vm.gameList : [];
     }
@@ -1189,6 +1190,8 @@
     function closePanel() {
       queryGeneration += 1;
       querying = false;
+      queryAbortController?.abort();
+      queryAbortController = null;
       const waiters = closeWaiters;
       closeWaiters = [];
       waiters.forEach((resolve) => resolve());
@@ -1456,13 +1459,13 @@
       row.style.display = "";
       if (activeSortColumn) sortTableRows();
     }
-    async function queryGame(game, region, config) {
+    async function queryGame(game, region, config, signal) {
       const gameId = gameIdOf(game);
       if (gameId === null || gameId === void 0 || gameId === "") {
         return { hit: false, reason: "缺少 gameId" };
       }
       activeRequestCount += 1;
-      const detail = await client.fetchSteamGameDetail({ region, gameId });
+      const detail = await client.fetchSteamGameDetail({ region, gameId, signal });
       const average = Number(detail?.keyAveAmt);
       const enriched = {
         ...game,
@@ -1508,6 +1511,9 @@
       });
       const region = resolveRegion();
       const generation = ++queryGeneration;
+      queryAbortController?.abort();
+      queryAbortController = new AbortController();
+      const signal = queryAbortController.signal;
       rateLimited = false;
       const firstPageGames = gameList();
       const firstPageCount = firstPageGames.length;
@@ -1535,7 +1541,7 @@
         for (let pageNumber = activeBasePageNumber + 1; pageNumber <= activeBasePageNumber + pageCount - 1; pageNumber += 1) {
           try {
             activeRequestCount += 1;
-            const pageResponse = await client.fetchSteamGameKeyHot({ ...searchForm, pageNumber, pageSize });
+            const pageResponse = await client.fetchSteamGameKeyHot({ ...searchForm, pageNumber, pageSize }, { signal });
             activeLastCheckedPage = pageNumber;
             const pageGames = pageResponse?.content ?? pageResponse?.result?.content ?? [];
             if (!Array.isArray(pageGames) || pageGames.length === 0) break;
@@ -1569,7 +1575,7 @@
             const closePromise = new Promise((resolve) => closeWaiters.push(resolve));
             try {
               const outcome = await Promise.race([
-                queryGame(game, region, config).then((value) => ({ closed: false, value })),
+                queryGame(game, region, config, signal).then((value) => ({ closed: false, value })),
                 closePromise.then(() => ({ closed: true }))
               ]);
               if (outcome.closed) return;
@@ -1771,6 +1777,8 @@
     function cleanup() {
       queryGeneration += 1;
       querying = false;
+      queryAbortController?.abort();
+      queryAbortController = null;
       clearMarkers();
       closeConfigPanel();
       button?.remove();
@@ -4315,12 +4323,46 @@
   }
   function gmXhr(options, sendRequest = GM_xmlhttpRequest) {
     return new Promise((resolve, reject) => {
-      sendRequest({
+      const { signal } = options;
+      if (signal?.aborted) {
+        reject(createGmXhrError("请求已中止"));
+        return;
+      }
+      let handle = null;
+      let settled = false;
+      const cleanup = () => {
+        if (signal) signal.removeEventListener("abort", onAbort);
+      };
+      const onAbort = () => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        handle?.abort?.();
+        reject(createGmXhrError("请求已中止"));
+      };
+      if (signal) signal.addEventListener("abort", onAbort, { once: true });
+      handle = sendRequest({
         timeout: 2e4,
         ...options,
-        onload: resolve,
-        onerror: (response) => reject(createGmXhrError("网络请求失败", response)),
-        ontimeout: (response) => reject(createGmXhrError("网络请求超时", response))
+        signal: void 0,
+        onload: (response) => {
+          if (settled) return;
+          settled = true;
+          cleanup();
+          resolve(response);
+        },
+        onerror: (response) => {
+          if (settled) return;
+          settled = true;
+          cleanup();
+          reject(createGmXhrError("网络请求失败", response));
+        },
+        ontimeout: (response) => {
+          if (settled) return;
+          settled = true;
+          cleanup();
+          reject(createGmXhrError("网络请求超时", response));
+        }
       });
     });
   }
@@ -4412,6 +4454,7 @@
         anonymous: false,
         responseType: requestOptions.responseType || "json",
         data: requestOptions.data,
+        signal: requestOptions.signal,
         ...xhrOverrides,
         headers: {
           ...buildSteampyXbootHeaders(getAccessToken(), requestOptions.referer),
@@ -4499,15 +4542,15 @@
     async function fetchSteamAppList(params) {
       return requestJson(buildSearchUrl("/xboot/steamApp/list", params));
     }
-    async function fetchSteamGameKeyHot(params) {
-      return requestJson(buildSearchUrl("/xboot/steamGame/keyHot", params));
+    async function fetchSteamGameKeyHot(params, { signal } = {}) {
+      return requestJson(buildSearchUrl("/xboot/steamGame/keyHot", params), { signal });
     }
     async function fetchSteamGameByAppId(appId) {
       return requestJson(buildSearchUrl("/xboot/steamGame/searchByAppId", { appId }));
     }
-    async function fetchSteamGameDetail({ region = "cn", gameId }) {
+    async function fetchSteamGameDetail({ region = "cn", gameId, signal }) {
       const endpoints = getKeySaleEndpoints(region);
-      return requestJson(buildSearchUrl(`${endpoints.game}/getOne`, { gameId }));
+      return requestJson(buildSearchUrl(`${endpoints.game}/getOne`, { gameId }), { signal });
     }
     async function fetchKeySaleList({ region = "cn", gameId, pageNumber = 1, pageSize = 20 }) {
       const endpoints = getKeySaleEndpoints(region);
