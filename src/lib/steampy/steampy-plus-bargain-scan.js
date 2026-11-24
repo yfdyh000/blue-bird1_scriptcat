@@ -480,7 +480,7 @@ export function createSteamPyBargainScanController({
       return { hit: false, reason: "无历史均价", game: enriched };
     }
     activeRequestCount += 1;
-    const saleData = await client.fetchKeySaleList({ region, gameId, pageNumber: 1, pageSize: 20 });
+    const saleData = await client.fetchKeySaleList({ region, gameId, pageNumber: 1, pageSize: 20, signal });
     const listings = saleData?.content ?? saleData?.result?.content ?? [];
     const available = listings
       .filter((item) => Number(item?.stock ?? 1) > 0 && Number(item?.keyPrice) > 0)

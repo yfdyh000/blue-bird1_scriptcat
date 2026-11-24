@@ -72,6 +72,42 @@ export function createSteampyXbootClient(options = {}) {
   const sendRequest = options.sendRequest || gmXhr;
   let tokenInvalid = false;
 
+  const XBOOT_CACHE_TTL_MS = 60 * 60 * 1000;
+  const XBOOT_CACHE_PREFIX = "steamPyPlusXbootCache";
+  const cacheGetValue = options.getValue || (typeof GM_getValue === "function" ? GM_getValue : null);
+  const cacheSetValue = options.setValue || (typeof GM_setValue === "function" ? GM_setValue : null);
+
+  function cacheGet(key) {
+    if (!cacheGetValue || !cacheSetValue) return null;
+    try {
+      const raw = cacheGetValue(key, null);
+      if (!raw) return null;
+      const entry = typeof raw === "string" ? JSON.parse(raw) : raw;
+      if (!entry || typeof entry.t !== "number" || Date.now() - entry.t > XBOOT_CACHE_TTL_MS) {
+        cacheSetValue(key, null);
+        return null;
+      }
+      return entry.v;
+    } catch {
+      return null;
+    }
+  }
+
+  function cacheSet(key, value) {
+    if (!cacheGetValue || !cacheSetValue) return;
+    try {
+      cacheSetValue(key, JSON.stringify({ t: Date.now(), v: value }));
+    } catch {
+      return;
+    }
+  }
+
+  function cacheKeyOf(type, ...parts) {
+    return parts.some((part) => part === null || part === undefined || part === "")
+      ? null
+      : `${XBOOT_CACHE_PREFIX}:${type}:${parts.join(":")}`;
+  }
+
   function markTokenInvalid(reason) {
     tokenInvalid = true;
     if (typeof options.onTokenInvalid === "function") {
@@ -208,13 +244,25 @@ export function createSteampyXbootClient(options = {}) {
   }
 
   async function fetchSteamGameDetail({ region = "cn", gameId, signal }) {
+    const cacheKey = cacheKeyOf("detail", region, gameId);
+    if (cacheKey) {
+      const cached = cacheGet(cacheKey);
+      if (cached) return cached;
+    }
     const endpoints = getKeySaleEndpoints(region);
-    return requestJson(buildSearchUrl(`${endpoints.game}/getOne`, { gameId }), { signal });
+    const result = await requestJson(buildSearchUrl(`${endpoints.game}/getOne`, { gameId }), { signal });
+    if (cacheKey) cacheSet(cacheKey, result);
+    return result;
   }
 
-  async function fetchKeySaleList({ region = "cn", gameId, pageNumber = 1, pageSize = 20 }) {
+  async function fetchKeySaleList({ region = "cn", gameId, pageNumber = 1, pageSize = 20, signal }) {
+    const cacheKey = cacheKeyOf("sale", region, gameId, pageNumber, pageSize);
+    if (cacheKey) {
+      const cached = cacheGet(cacheKey);
+      if (cached) return cached;
+    }
     const endpoints = getKeySaleEndpoints(region);
-    return requestJson(buildSearchUrl(`${endpoints.keySale}/listSale`, {
+    const result = await requestJson(buildSearchUrl(`${endpoints.keySale}/listSale`, {
       pageNumber,
       pageSize,
       sort: "keyPrice",
@@ -222,7 +270,9 @@ export function createSteampyXbootClient(options = {}) {
       startDate: "",
       endDate: "",
       gameId,
-    }));
+    }), { signal });
+    if (cacheKey) cacheSet(cacheKey, result);
+    return result;
   }
 
   async function startKeySale({
