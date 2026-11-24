@@ -535,7 +535,15 @@ export function createSteamPyBargainScanController({
     const activeSpeed = speedSelect?.value || getValue?.(BARGAIN_SCAN_SPEED_KEY, "normal") || "normal";
     const speedPreset = SPEED_PRESETS[activeSpeed] || SPEED_PRESETS.normal;
     const games = [];
-    const appendGame = (game, cardIndex) => games.push({ game, cardIndex });
+    const seenGameIds = new Set();
+    const appendGame = (game, cardIndex) => {
+      const gameId = gameIdOf(game);
+      if (gameId !== null && gameId !== undefined && gameId !== "") {
+        if (seenGameIds.has(gameId)) return;
+        seenGameIds.add(gameId);
+      }
+      games.push({ game, cardIndex });
+    };
     if (useFilter && typeof shouldShow === "function") {
       firstPageGames.forEach((game, index) => {
         if (shouldShow(game)) appendGame(game, index);

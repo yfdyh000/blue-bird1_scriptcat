@@ -3,7 +3,7 @@
 // @name:zh-CN      SteamPy Plus
 // @name:en         SteamPy Plus
 // @namespace       https://github.com/blue-bird1/scriptcat/steampy-lowest-listing-price
-// @version         1.1.0.202611111624
+// @version         1.1.0.202611250602
 // @description     增强购买Steampy密钥的体验：价格筛选、满减可用挂单查看、低价挂单扫描、游戏清单管理，支持鼠标中键打开Steam页面。
 // @description:en  Enhance Steampy key purchasing: price filters, coupon-eligible listings, bargain listing scan, game list management, and middle-click to open Steam pages.
 // @match           https://steampy.com/*
@@ -1527,7 +1527,15 @@
       const activeSpeed = speedSelect?.value || getValue?.(BARGAIN_SCAN_SPEED_KEY, "normal") || "normal";
       const speedPreset = SPEED_PRESETS[activeSpeed] || SPEED_PRESETS.normal;
       const games = [];
-      const appendGame = (game, cardIndex) => games.push({ game, cardIndex });
+      const seenGameIds = /* @__PURE__ */ new Set();
+      const appendGame = (game, cardIndex) => {
+        const gameId = gameIdOf(game);
+        if (gameId !== null && gameId !== void 0 && gameId !== "") {
+          if (seenGameIds.has(gameId)) return;
+          seenGameIds.add(gameId);
+        }
+        games.push({ game, cardIndex });
+      };
       if (useFilter && typeof shouldShow === "function") {
         firstPageGames.forEach((game, index) => {
           if (shouldShow(game)) appendGame(game, index);
