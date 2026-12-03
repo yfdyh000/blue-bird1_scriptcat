@@ -151,6 +151,51 @@ export function createScanPanel({
   return { open, close: closePanel, getTbody, getThead, renderProgress, applyFilter };
 }
 
+export function createSortController({ getPanel } = {}) {
+  let activeSortColumn = null;
+  let activeSortOrder = "asc";
+
+  function updateSortArrows() {
+    getPanel()?.getThead()?.querySelectorAll("[data-sort-arrow]").forEach((arrow) => {
+      const key = arrow.dataset.sortArrow;
+      arrow.textContent = activeSortColumn === key ? (activeSortOrder === "asc" ? "▲" : "▼") : "";
+    });
+  }
+
+  function toggleSort(key) {
+    if (activeSortColumn === key) {
+      activeSortOrder = activeSortOrder === "asc" ? "desc" : "asc";
+    } else {
+      activeSortColumn = key;
+      activeSortOrder = "asc";
+    }
+    updateSortArrows();
+    sortTableRows();
+  }
+
+  function sortTableRows() {
+    const tbody = getPanel()?.getTbody();
+    if (!tbody || !activeSortColumn) return;
+    const rows = [...tbody.children];
+    const key = activeSortColumn;
+    const dataKey = `sort${key.charAt(0).toUpperCase()}${key.slice(1)}`;
+    rows.sort((first, second) => {
+      const firstValue = Number(first.dataset[dataKey]);
+      const secondValue = Number(second.dataset[dataKey]);
+      let comparison;
+      if (Number.isFinite(firstValue) && Number.isFinite(secondValue)) {
+        comparison = firstValue - secondValue;
+      } else {
+        comparison = String(first.dataset[dataKey] ?? "").localeCompare(String(second.dataset[dataKey] ?? ""));
+      }
+      return activeSortOrder === "asc" ? comparison : -comparison;
+    });
+    rows.forEach((row) => tbody.append(row));
+  }
+
+  return { updateSortArrows, toggleSort, sortTableRows, get activeSortColumn() { return activeSortColumn; } };
+}
+
 export function renderScanMarker({ block, markerAttr, text, color }) {
   if (!block) return;
   const existing = block.querySelector(`[${markerAttr}]`);
@@ -161,6 +206,17 @@ export function renderScanMarker({ block, markerAttr, text, color }) {
   marker.style.cssText = `font-size:.12rem;line-height:.16rem;color:${color};padding:0 .04rem;`;
   const priceContainer = block.querySelector(GAME_FOOT_SELECTOR);
   (priceContainer || block).append(marker);
+}
+
+const STEAM_LINK_CLASS = "steamPyPlusVisitedSteamLink";
+const STEAM_LINK_VISITED_STYLE_ID = "steamPyPlusSteamLinkVisitedStyle";
+
+export function injectSteamLinkVisitedStyle() {
+  document.getElementById(STEAM_LINK_VISITED_STYLE_ID)?.remove();
+  const style = document.createElement("style");
+  style.id = STEAM_LINK_VISITED_STYLE_ID;
+  style.textContent = `.${STEAM_LINK_CLASS} { color: #1a9fff; } .${STEAM_LINK_CLASS}:visited { color: #9a9a9a; }`;
+  document.head.appendChild(style);
 }
 
 export function appendGameLinks(td, game, region, { displayName } = {}) {
@@ -186,7 +242,61 @@ export function appendGameLinks(td, game, region, { displayName } = {}) {
     steamLink.target = "_blank";
     steamLink.rel = "noopener noreferrer";
     steamLink.title = "打开 Steam 商店页";
+    steamLink.className = STEAM_LINK_CLASS;
     steamLink.style.cssText = "margin-left:auto;font-size:.11rem;text-decoration:none;color:#1a9fff;";
     td.append(steamLink);
   }
+}
+
+export const TRACKER_MARK_LABELS = Object.freeze({ ignored: "忽略", owned: "已有" });
+
+export function steamRatingLabel(rating, reviewScoreDesc) {
+  const desc = String(reviewScoreDesc || "").trim();
+  if (desc) {
+    const descColor = {
+      "好评如潮": "#0a7d33",
+      "特别好评": "#16a34a",
+      "多半好评": "#2f86eb",
+      "褒贬不一": "#e69f00",
+      "多半差评": "#d55e00",
+      "差评如潮": "#8c8c8c",
+      "无用户评测": "#999",
+    };
+    return { label: desc, color: descColor[desc] || "#999" };
+  }
+  const value = Number(rating);
+  if (!Number.isFinite(value) || value <= 0) return { label: "--", color: "#999" };
+  if (value >= 0.95) return { label: "好评如潮", color: "#0a7d33" };
+  if (value >= 0.8) return { label: "特别好评", color: "#16a34a" };
+  if (value >= 0.7) return { label: "多半好评", color: "#2f86eb" };
+  if (value >= 0.4) return { label: "褒贬不一", color: "#e69f00" };
+  if (value >= 0.2) return { label: "多半差评", color: "#d55e00" };
+  return { label: "差评如潮", color: "#8c8c8c" };
+}
+
+export function appendTrackerActions(statusCell, game, gameTracker) {
+  if (!gameTracker) return;
+  const gameInfo = { appId: game?.appId, gameId: gameIdOf(game), name: gameNameOf(game) };
+  const actionRow = document.createElement("div");
+  actionRow.style.cssText = "margin-top:2px;display:flex;gap:2px;";
+  const renderActions = () => {
+    actionRow.replaceChildren();
+    const current = gameTracker.getStatus(gameInfo);
+    ["ignored", "owned"].forEach((candidate) => {
+      const active = candidate === current;
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = TRACKER_MARK_LABELS[candidate];
+      button.title = active ? `取消“${TRACKER_MARK_LABELS[candidate]}”标记` : `标记为${TRACKER_MARK_LABELS[candidate]}`;
+      button.style.cssText = `font-size:10px;height:16px;line-height:16px;padding:0 3px;border:1px solid ${active ? "#2d8cf0" : "#c9cdd4"};border-radius:3px;background:${active ? "#2d8cf0" : "#fff"};color:${active ? "#fff" : "#666"};cursor:pointer;`;
+      button.addEventListener("click", (event) => {
+        event.stopPropagation();
+        gameTracker.markGame(gameInfo, active ? null : candidate, { silent: true });
+        renderActions();
+      });
+      actionRow.append(button);
+    });
+  };
+  renderActions();
+  statusCell.append(actionRow);
 }

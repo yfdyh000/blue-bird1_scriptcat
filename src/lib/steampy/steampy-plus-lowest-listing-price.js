@@ -1,11 +1,16 @@
 import {
   appendGameLinks,
+  appendTrackerActions,
   createScanPanel,
+  createSortController,
   formatPrice,
   gameIdOf,
+  gameNameOf,
+  injectSteamLinkVisitedStyle,
   normalizeSteamPyRegion,
   parseThreshold,
   renderScanMarker,
+  steamRatingLabel,
   waitFor,
 } from "./steampy-plus-scan-panel.js";
 
@@ -75,6 +80,7 @@ export function parseLowestInStockListing(content) {
 
 export function createSteamPyLowestListingPriceController({
   client,
+  gameTracker = null,
   shouldShow = null,
   getValue = GM_getValue,
   setValue = GM_setValue,
@@ -96,6 +102,7 @@ export function createSteamPyLowestListingPriceController({
   let activeTotalRequests = 0;
   let queryAbortController = null;
   let closeWaiters = [];
+  const sortController = createSortController({ getPanel: () => scanPanel });
 
   function gameList() {
     return Array.isArray(vm?.gameList) ? vm.gameList : [];
@@ -187,9 +194,21 @@ export function createSteamPyLowestListingPriceController({
     row.replaceChildren();
     const qualify = result.ok;
     row.dataset.qualify = qualify ? "1" : "0";
+    row.dataset.sortName = gameNameOf(game);
+    row.dataset.sortRating = Number(game?.rating) || 0;
+    row.dataset.sortPrice = result.ok ? Number(result.price) || 0 : (Number(result.lowestPrice) || 0);
+    row.dataset.sortStatus = qualify ? 0 : 1;
     const name = document.createElement("td");
     name.style.cssText = "display:flex;align-items:center;padding:.06rem .1rem;border:1px solid #e8eaec;";
     appendGameLinks(name, game, region);
+    const totalReviews = Number(game?.steamApp?.totalReviews);
+    const ratingInfo = steamRatingLabel(game?.rating, game?.steamApp?.reviewScoreDesc);
+    const rating = document.createElement("td");
+    rating.style.cssText = `padding:.06rem .1rem;border:1px solid #e8eaec;color:${ratingInfo.color};font-size:.12rem;white-space:nowrap;font-weight:bold;`;
+    rating.textContent = ratingInfo.label;
+    if (Number.isFinite(totalReviews) && totalReviews > 0) {
+      rating.title = `${totalReviews} 篇评测`;
+    }
     const price = document.createElement("td");
     price.style.cssText = "padding:.06rem .1rem;border:1px solid #e8eaec;font-weight:bold;";
     const status = document.createElement("td");
@@ -219,7 +238,25 @@ export function createSteamPyLowestListingPriceController({
       status.textContent = result.error || "查询失败";
       status.style.color = "#f59e0b";
     }
-    row.append(name, price, status);
+    appendTrackerActions(status, game, gameTracker);
+    row.append(name, rating, price, status);
+    row.style.display = "";
+    scanPanel?.applyFilter();
+    if (sortController.activeSortColumn) sortController.sortTableRows();
+  }
+
+  function attachSortHandlers() {
+    const thead = scanPanel?.getThead();
+    if (!thead) return;
+    thead.querySelectorAll("th[data-sort-key]").forEach((th) => {
+      const key = th.dataset.sortKey;
+      const arrow = document.createElement("span");
+      arrow.dataset.sortArrow = key;
+      arrow.style.cssText = "margin-left:.04rem;font-size:.1rem;color:#2d8cf0;";
+      th.append(arrow);
+      th.addEventListener("click", () => sortController.toggleSort(key));
+    });
+    sortController.updateSortArrows();
   }
 
   async function queryGame(game, region, threshold, maxPrice, signal) {
@@ -290,11 +327,20 @@ export function createSteamPyLowestListingPriceController({
     renderProgress(0, 0);
     const firstPageGames = gameList();
     const firstPageCount = firstPageGames.length;
-    let games = firstPageGames;
+    const games = [];
+    const seenGameIds = new Set();
+    const appendGame = (game, cardIndex) => {
+      const gameId = gameIdOf(game);
+      if (gameId !== null && gameId !== undefined && gameId !== "") {
+        if (seenGameIds.has(gameId)) return;
+        seenGameIds.add(gameId);
+      }
+      games.push({ game, cardIndex });
+    };
+    firstPageGames.forEach((game, index) => appendGame(game, index));
     if (pageCount > 1 && client?.fetchSteamGameKeyHot) {
       const searchForm = vm?.searchForm || {};
       const pageSize = Number(searchForm.pageSize) || firstPageCount || 30;
-      const collected = [...firstPageGames];
       for (let pageNumber = currentPageNumber + 1; pageNumber <= currentPageNumber + pageCount - 1; pageNumber += 1) {
         try {
           activeRequestCount += 1;
@@ -305,13 +351,12 @@ export function createSteamPyLowestListingPriceController({
           const usableGames = !activeFilterExtraPages || typeof shouldShow !== "function"
             ? pageGames
             : pageGames.filter((game) => shouldShow(game));
-          if (usableGames.length > 0) collected.push(...usableGames);
+          if (usableGames.length > 0) usableGames.forEach((game) => appendGame(game));
         } catch {
           break;
         }
         await waitFor(QUERY_INTERVAL_MIN_MS);
       }
-      games = collected;
     }
     const total = games.length;
     activeTotalRequests = total * EXTRA_PAGES + (pageCount > 1 ? pageCount - 1 : 0);
@@ -332,7 +377,8 @@ export function createSteamPyLowestListingPriceController({
         const index = nextIndex;
         nextIndex += 1;
         if (index >= total) return;
-        const game = games[index];
+        const entry = games[index];
+        const game = entry.game;
         let result;
         if (client?.isTokenInvalid?.()) {
           result = { ok: false, error: "AccessToken 已失效" };
@@ -354,7 +400,7 @@ export function createSteamPyLowestListingPriceController({
         completed += 1;
         renderProgress(completed, total);
         renderRow(index, game, result, region);
-        if (index < firstPageCount) renderMarker(index, result);
+        if (entry.cardIndex >= 0) renderMarker(entry.cardIndex, result);
         if (client?.isTokenInvalid?.()) querying = false;
         if (querying) {
           const delay = QUERY_INTERVAL_MIN_MS
@@ -458,6 +504,12 @@ export function createSteamPyLowestListingPriceController({
     actions.append(reset, cancel, start);
     dialog.append(title, fields, hint, actions);
     overlay.append(dialog);
+    dialog.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        runScan();
+      }
+    });
     overlay.addEventListener("click", (event) => {
       if (event.target === overlay) closeConfigPanel();
     });
@@ -476,15 +528,23 @@ export function createSteamPyLowestListingPriceController({
     persistInputs();
     closeConfigPanel();
     clearMarkers();
+    injectSteamLinkVisitedStyle();
     scanPanel = createScanPanel({
       title: "满减可用挂单",
       panelId: LOWEST_LISTING_PANEL_ID,
+      columns: [
+        { label: "游戏", key: "name", title: "点击按“游戏”排序（默认升序，再点切换；新增结果自动排序）" },
+        { label: "评价", key: "rating", title: "点击按“评价”排序（默认升序，再点切换；新增结果自动排序）" },
+        { label: "可用挂单价", key: "price", title: "点击按“可用挂单价”排序（默认升序，再点切换；新增结果自动排序）" },
+        { label: "状态", key: "status", title: "点击按“状态”排序（默认升序，再点切换；新增结果自动排序）" },
+      ],
       checkboxLabel: "仅显示可用",
       checkboxStorageKey: LOWEST_LISTING_QUALIFY_ONLY_STORAGE_KEY,
       getValue,
       setValue,
     });
     scanPanel.open();
+    attachSortHandlers();
     runQuery();
   }
 
