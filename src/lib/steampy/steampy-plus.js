@@ -44,11 +44,6 @@ export function startSteamPyPlus({ ajaxHooker, elmGetter, jQuery }) {
     fetchSteamGameByAppId: xbootClient.fetchSteamGameByAppId,
     setHideDlcSuspended: filter.setHideDlcSuspended,
   });
-  const lowestListingPrice = createSteamPyLowestListingPriceController({
-    client: xbootClient,
-    shouldShow: filter.shouldShow,
-  });
-  lowestListingPrice.registerMenu();
   const gameTracker = createSteamPyGameTrackerController({
     client: xbootClient,
     libraryManager,
@@ -56,6 +51,12 @@ export function startSteamPyPlus({ ajaxHooker, elmGetter, jQuery }) {
       buyer?.applyCurrent(location.pathname);
     },
   });
+  const lowestListingPrice = createSteamPyLowestListingPriceController({
+    client: xbootClient,
+    gameTracker,
+    shouldShow: filter.shouldShow,
+  });
+  lowestListingPrice.registerMenu();
   const bargainScan = createSteamPyBargainScanController({
     client: xbootClient,
     gameTracker,
