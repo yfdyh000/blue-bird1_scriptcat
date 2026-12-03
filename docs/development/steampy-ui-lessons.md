@@ -8,6 +8,7 @@
 - **列定义驱动**：`columns: [{label, key, title}]`，表头、排序参数、tooltip 全部来自定义；新增功能只需传不同列集。
 - **markers 用独立 data 属性**：`data-steam-py-plus-lowest-price` 与 `data-steam-py-plus-bargain` 分开，清除时互不误伤；只共享渲染 helper。
 - **行为差异参数注入**：`gameTracker`、限流检测等按功能参数传入共享 helper，无该能力时安全降级。
+- **依赖注入注意创建顺序**：`gameTracker` 在 `steampy-plus.js` 中声明晚于 `lowestListingPrice`，曾导致控制器参数虽已声明但组装处漏传、按钮不渲染。共享依赖先创建，需要它的控制器后创建。
 
 ## 行为契约
 
