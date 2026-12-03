@@ -1,4 +1,15 @@
-import { normalizeSteamPyRegion, parseThreshold } from "./steampy-plus-lowest-listing-price.js";
+import {
+  appendGameLinks,
+  createScanPanel,
+  FILTER_ANCHOR_SELECTOR,
+  GAME_BLOCK_SELECTOR,
+  gameIdOf,
+  gameNameOf,
+  normalizeSteamPyRegion,
+  parseThreshold,
+  renderScanMarker,
+  waitFor,
+} from "./steampy-plus-scan-panel.js";
 
 const BARGAIN_SCAN_BUTTON_ID = "steamPyPlusBargainScanButton";
 const BARGAIN_SCAN_MIN_NORMAL_INPUT_ID = "steamPyPlusBargainMinNormalPrice";
@@ -7,11 +18,8 @@ const BARGAIN_SCAN_RATIO_INPUT_ID = "steamPyPlusBargainDiscountRatio";
 const BARGAIN_SCAN_AMOUNT_CAP_INPUT_ID = "steamPyPlusBargainAmountCap";
 const BARGAIN_SCAN_PAGE_COUNT_INPUT_ID = "steamPyPlusBargainPageCount";
 const BARGAIN_SCAN_PANEL_ID = "steamPyPlusBargainScanPanel";
-const BARGAIN_SCAN_STYLE_ID = "steamPyPlusBargainScanStyle";
 const BARGAIN_SCAN_MARKER_ATTR = "data-steam-py-plus-bargain";
 const BARGAIN_SCAN_HIT_ONLY_STORAGE_KEY = "steamPyPlusBargainHitOnly";
-const FILTER_ANCHOR_SELECTOR = ".tag.flex-row.align-items-center";
-const GAME_BLOCK_SELECTOR = ".gameblock";
 const QUERY_CONCURRENCY = 2;
 const BARGAIN_SCAN_SPEED_KEY = "steamPyPlusBargainSpeed";
 const BARGAIN_SCAN_SPEED_INPUT_ID = "steamPyPlusBargainSpeedInput";
@@ -116,10 +124,6 @@ export function discountColor(ratio, price) {
   return "#595959";
 }
 
-function waitFor(milliseconds) {
-  return new Promise((resolve) => setTimeout(resolve, milliseconds));
-}
-
 function isRateLimitError(error) {
   const status = Number(error?.response?.status);
   if (status === 429) return true;
@@ -142,7 +146,7 @@ export function createSteamPyBargainScanController({
   let pageCountInput = null;
   let useFilterCheckbox = null;
   let speedSelect = null;
-  let panel = null;
+  let scanPanel = null;
   let querying = false;
   let rateLimited = false;
   let queryGeneration = 0;
@@ -163,14 +167,6 @@ export function createSteamPyBargainScanController({
     return document.querySelectorAll(GAME_BLOCK_SELECTOR);
   }
 
-  function gameIdOf(game) {
-    return game?.id ?? game?.gameId ?? null;
-  }
-
-  function gameNameOf(game) {
-    return game?.gameName || game?.name || `gameId ${gameIdOf(game) ?? "未知"}`;
-  }
-
   function resolveRegion() {
     return normalizeSteamPyRegion(vm?.areas);
   }
@@ -183,8 +179,8 @@ export function createSteamPyBargainScanController({
     const waiters = closeWaiters;
     closeWaiters = [];
     waiters.forEach((resolve) => resolve());
-    panel?.remove();
-    panel = null;
+    scanPanel?.close();
+    scanPanel = null;
   }
 
   function clearMarkers() {
@@ -195,10 +191,6 @@ export function createSteamPyBargainScanController({
   function renderMarker(index, result) {
     const block = gameBlocks()[index];
     if (!block) return;
-    const existing = block.querySelector(`[${BARGAIN_SCAN_MARKER_ATTR}]`);
-    existing?.remove();
-    const marker = document.createElement("div");
-    marker.setAttribute(BARGAIN_SCAN_MARKER_ATTR, "true");
     let text;
     let color;
     if (result.hit) {
@@ -208,101 +200,38 @@ export function createSteamPyBargainScanController({
       text = result.reason || "未命中";
       color = "#999";
     }
-    marker.textContent = text;
-    marker.style.cssText = `font-size:.12rem;line-height:.16rem;color:${color};padding:0 .04rem;`;
-    const priceContainer = block.querySelector(".gameFoot");
-    (priceContainer || block).append(marker);
+    renderScanMarker({ block, markerAttr: BARGAIN_SCAN_MARKER_ATTR, text, color });
   }
 
-  function createPanel() {
-    document.getElementById(BARGAIN_SCAN_STYLE_ID)?.remove();
-    const overlay = document.createElement("div");
-    overlay.id = BARGAIN_SCAN_PANEL_ID;
-    overlay.style.cssText = "position:fixed;z-index:10000;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.38);";
-    const dialog = document.createElement("section");
-    dialog.style.cssText = "width:min(8rem,94vw);height:min(80vh,8.5rem);display:flex;flex-direction:column;gap:.12rem;padding:.2rem;border-radius:.08rem;background:#fff;color:#17233d;box-sizing:border-box;";
-    const header = document.createElement("div");
-    header.style.cssText = "display:flex;align-items:center;justify-content:space-between;";
-    const title = document.createElement("h3");
-    title.style.cssText = "margin:0;font-size:.18rem;";
-    title.textContent = "捡漏扫描";
-    const close = document.createElement("button");
-    close.type = "button";
-    close.className = "ivu-btn ivu-btn-default ivu-btn-sm";
-    close.textContent = "×";
-    close.style.cssText = "min-width:.3rem;padding:0;font-size:.2rem;line-height:.3rem;cursor:pointer;";
-    close.addEventListener("click", closePanel);
-    header.append(title, close);
-
-    const progressRow = document.createElement("div");
-    progressRow.style.cssText = "display:flex;align-items:center;justify-content:space-between;";
-    const progress = document.createElement("div");
-    progress.dataset.steamPyPlusBargainProgress = "true";
-    progress.style.cssText = "font-size:.13rem;color:#666;";
-    const hitOnly = document.createElement("label");
-    hitOnly.style.cssText = "display:flex;align-items:center;gap:.05rem;font-size:.13rem;color:#17233d;cursor:pointer;";
-    const savedHitOnly = getValue?.(BARGAIN_SCAN_HIT_ONLY_STORAGE_KEY, true);
-    const hitCheckbox = document.createElement("input");
-    hitCheckbox.type = "checkbox";
-    hitCheckbox.checked = savedHitOnly !== false;
-    hitCheckbox.dataset.steamPyPlusBargainHitOnly = "true";
-    hitCheckbox.style.cssText = "margin:0;cursor:pointer;";
-    hitCheckbox.addEventListener("change", () => {
-      setValue?.(BARGAIN_SCAN_HIT_ONLY_STORAGE_KEY, hitCheckbox.checked);
-      applyHitOnlyFilter();
-    });
-    hitOnly.append(hitCheckbox, document.createTextNode("仅显示命中"));
-    progressRow.append(progress, hitOnly);
-
-    const tableWrap = document.createElement("div");
-    tableWrap.style.cssText = "flex:1;overflow:auto;min-height:0;";
-    const table = document.createElement("table");
-    table.style.cssText = "width:100%;border-collapse:collapse;font-size:.13rem;";
-    const thead = document.createElement("thead");
-    const headRow = document.createElement("tr");
-    headRow.style.cssText = "background:#f5f7fa;";
-    [["游戏", "name"], ["评价", "rating"], ["平时价", "average"], ["当前价", "price"], ["折扣", "ratio"], ["状态", "status"]].forEach(([text, key]) => {
-      const th = document.createElement("th");
-      th.dataset.sortKey = key;
-      th.title = key === "ratio"
-        ? "点击排序：默认升序（折扣百分比最低在前），再点切换；新增结果自动排序"
-        : `点击按“${text}”排序（默认升序，再点切换；新增结果自动排序）`;
-      th.style.cssText = "padding:.08rem .1rem;border:1px solid #e8eaec;text-align:left;cursor:pointer;user-select:none;";
-      const span = document.createElement("span");
-      span.textContent = text;
+  function attachSortHandlers() {
+    const thead = scanPanel?.getThead();
+    if (!thead) return;
+    thead.querySelectorAll("th[data-sort-key]").forEach((th) => {
+      const key = th.dataset.sortKey;
       const arrow = document.createElement("span");
       arrow.dataset.sortArrow = key;
       arrow.style.cssText = "margin-left:.04rem;font-size:.1rem;color:#2d8cf0;";
-      th.append(span, arrow);
+      th.append(arrow);
       th.addEventListener("click", () => toggleSort(key));
-      headRow.append(th);
     });
-    thead.append(headRow);
-    const tbody = document.createElement("tbody");
-    table.append(thead, tbody);
-    tableWrap.append(table);
-
-    dialog.append(header, progressRow, tableWrap);
-    overlay.append(dialog);
-    overlay.addEventListener("click", (event) => {
-      if (event.target === overlay) closePanel();
-    });
-    document.body.append(overlay);
-    return overlay;
+    updateSortArrows();
   }
 
-  function applyHitOnlyFilter() {
-    if (!panel) return;
-    const hitCheckbox = panel.querySelector("[data-steam-py-plus-bargain-hit-only]");
-    const onlyHit = hitCheckbox?.checked;
-    panel.querySelectorAll("tbody tr").forEach((row) => {
-      const hit = row.dataset.hit === "1";
-      row.style.display = onlyHit && !hit ? "none" : "";
-    });
+  function renderProgress(completed, total) {
+    const tbody = scanPanel?.getTbody();
+    const hitCount = tbody ? [...tbody.querySelectorAll("tr[data-hit='1']")].length : 0;
+    const currentPage = Math.max(1, activeLastCheckedPage - activeBasePageNumber + 1);
+    const done = completed >= total && !rateLimited;
+    const prefix = rateLimited ? "⛔" : done ? "✅" : "⏳";
+    const color = rateLimited ? "#cb2634" : done ? "#16a34a" : "#2d8cf0";
+    scanPanel?.renderProgress(
+      `${prefix} 已处理 ${completed}/${total} · 命中 ${hitCount} · 第 ${currentPage}/${activePageCount} 页 · 请求 ${activeRequestCount}`,
+      { color, bold: done || rateLimited },
+    );
   }
 
   function updateSortArrows() {
-    panel?.querySelectorAll("[data-sort-arrow]").forEach((arrow) => {
+    scanPanel?.getThead()?.querySelectorAll("[data-sort-arrow]").forEach((arrow) => {
       const key = arrow.dataset.sortArrow;
       arrow.textContent = activeSortColumn === key ? (activeSortOrder === "asc" ? "▲" : "▼") : "";
     });
@@ -320,8 +249,8 @@ export function createSteamPyBargainScanController({
   }
 
   function sortTableRows() {
-    if (!panel || !activeSortColumn) return;
-    const tbody = panel.querySelector("tbody");
+    const tbody = scanPanel?.getTbody();
+    if (!tbody || !activeSortColumn) return;
     const rows = [...tbody.children];
     const key = activeSortColumn;
     const dataKey = `sort${key.charAt(0).toUpperCase()}${key.slice(1)}`;
@@ -339,24 +268,9 @@ export function createSteamPyBargainScanController({
     rows.forEach((row) => tbody.append(row));
   }
 
-  function renderProgress(completed, total) {
-    const element = panel?.querySelector("[data-steam-py-plus-bargain-progress]");
-    if (!element) return;
-    const hitCount = panel
-      ? [...panel.querySelectorAll("tbody tr[data-hit='1']")].length
-      : 0;
-    const currentPage = Math.max(1, activeLastCheckedPage - activeBasePageNumber + 1);
-    const done = completed >= total && !rateLimited;
-    const prefix = rateLimited ? "⛔" : done ? "✓" : "⏳";
-    const color = rateLimited ? "#cb2634" : done ? "#16a34a" : "#2d8cf0";
-    element.textContent = `${prefix} 已处理 ${completed}/${total} · 命中 ${hitCount} · 第 ${currentPage}/${activePageCount} 页 · 请求 ${activeRequestCount}`;
-    element.style.color = color;
-    element.style.fontWeight = done || rateLimited ? "bold" : "normal";
-  }
-
   function renderRow(index, game, result, region) {
-    if (!panel) return;
-    const tbody = panel.querySelector("tbody");
+    const tbody = scanPanel?.getTbody();
+    if (!tbody) return;
     let row = tbody.querySelector(`tr[data-game-index="${index}"]`);
     if (!row) {
       row = document.createElement("tr");
@@ -376,31 +290,9 @@ export function createSteamPyBargainScanController({
     row.style.display = "none";
     const name = document.createElement("td");
     name.style.cssText = "padding:.06rem .1rem;border:1px solid #e8eaec;vertical-align:middle;";
-    const gameId = gameIdOf(game);
-    const appId = game?.appId;
-    const nameText = gameNameOf(game);
     const isDlc = game?.steamApp?.type === "dlc";
-    const displayName = isDlc ? `${nameText}（DLC）` : nameText;
-    if (gameId) {
-      const detailLink = document.createElement("a");
-      detailLink.textContent = displayName;
-      detailLink.href = `https://steampy.com/cdkDetail?name=${region}&gameId=${gameId}`;
-      detailLink.target = "_blank";
-      detailLink.rel = "noopener noreferrer";
-      detailLink.style.cssText = "color:#2d8cf0;text-decoration:none;";
-      name.append(detailLink);
-    } else {
-      name.textContent = displayName;
-    }
-    if (appId) {
-      const steamLink = document.createElement("a");
-      steamLink.textContent = "Steam";
-      steamLink.href = `https://store.steampowered.com/app/${appId}/`;
-      steamLink.target = "_blank";
-      steamLink.rel = "noopener noreferrer";
-      steamLink.style.cssText = "float:right;font-size:.11rem;text-decoration:none;color:#1a9fff;";
-      name.append(steamLink);
-    }
+    const displayName = isDlc ? `${gameNameOf(game)}（DLC）` : gameNameOf(game);
+    appendGameLinks(name, game, region, { displayName });
     const totalReviews = Number(game?.steamApp?.totalReviews);
     const ratingInfo = steamRatingLabel(game?.rating, game?.steamApp?.reviewScoreDesc);
     const rating = document.createElement("td");
@@ -627,14 +519,12 @@ export function createSteamPyBargainScanController({
     querying = false;
     if (generation !== queryGeneration) return;
     renderProgress(total, total);
-    applyHitOnlyFilter();
+    scanPanel?.applyFilter();
     if (client?.isTokenInvalid?.()) {
-      const element = panel?.querySelector("[data-steam-py-plus-bargain-progress]");
-      if (element) element.textContent = "已停止：AccessToken 已失效，请重新登录后刷新页面";
+      scanPanel?.renderProgress("已停止：AccessToken 已失效，请重新登录后刷新页面", { color: "#cb2634", bold: true });
     }
     if (rateLimited) {
-      const element = panel?.querySelector("[data-steam-py-plus-bargain-progress]");
-      if (element) element.textContent = "已停止：疑似被限流，请降低页数或稍后再试";
+      scanPanel?.renderProgress("已停止：疑似被限流，请降低页数或稍后再试", { color: "#cb2634", bold: true });
     }
   }
 
@@ -777,7 +667,24 @@ export function createSteamPyBargainScanController({
     persistInputs();
     closeConfigPanel();
     clearMarkers();
-    panel = createPanel();
+    scanPanel = createScanPanel({
+      title: "捡漏扫描",
+      panelId: BARGAIN_SCAN_PANEL_ID,
+      columns: [
+        { label: "游戏", key: "name", title: "点击按“游戏”排序（默认升序，再点切换；新增结果自动排序）" },
+        { label: "评价", key: "rating", title: "点击按“评价”排序（默认升序，再点切换；新增结果自动排序）" },
+        { label: "平时价", key: "average", title: "点击按“平时价”排序（默认升序，再点切换；新增结果自动排序）" },
+        { label: "当前价", key: "price", title: "点击按“当前价”排序（默认升序，再点切换；新增结果自动排序）" },
+        { label: "折扣", key: "ratio", title: "点击排序：默认升序（折扣百分比最低在前），再点切换；新增结果自动排序" },
+        { label: "状态", key: "status", title: "点击按“状态”排序（默认升序，再点切换；新增结果自动排序）" },
+      ],
+      checkboxLabel: "仅显示命中",
+      checkboxStorageKey: BARGAIN_SCAN_HIT_ONLY_STORAGE_KEY,
+      getValue,
+      setValue,
+    });
+    scanPanel.open();
+    attachSortHandlers();
     runQuery();
   }
 
@@ -812,6 +719,8 @@ export function createSteamPyBargainScanController({
     queryAbortController = null;
     clearMarkers();
     closeConfigPanel();
+    scanPanel?.close();
+    scanPanel = null;
     button?.remove();
     button = null;
     minNormalInput = null;

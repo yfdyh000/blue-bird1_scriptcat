@@ -1,3 +1,16 @@
+import {
+  appendGameLinks,
+  createScanPanel,
+  formatPrice,
+  gameIdOf,
+  normalizeSteamPyRegion,
+  parseThreshold,
+  renderScanMarker,
+  waitFor,
+} from "./steampy-plus-scan-panel.js";
+
+export { normalizeSteamPyRegion, parseThreshold };
+
 const LOWEST_LISTING_BUTTON_ID = "steamPyPlusLowestListingPriceButton";
 const LOWEST_LISTING_THRESHOLD_INPUT_ID = "steamPyPlusLowestListingPriceThreshold";
 const LOWEST_LISTING_MAX_OUT_OF_POCKET_INPUT_ID = "steamPyPlusLowestListingPriceMaxOutOfPocket";
@@ -10,33 +23,21 @@ const LOWEST_LISTING_FILTER_EXTRA_PAGES_STORAGE_KEY = "steamPyPlusLowestListingF
 const LOWEST_LISTING_FILTER_EXTRA_PAGES_MENU_ID = "steam-py-plus-lowest-filter-extra-pages";
 const DEFAULT_FILTER_EXTRA_PAGES = true;
 const STEAM_LINK_CLASS = "steamPyPlusVisitedSteamLink";
-const LOWEST_LISTING_STYLE_ID = "steamPyPlusLowestListingStyle";
-const LOWEST_LISTING_EXTRA_PAGES_STORAGE_KEY = "steamPyPlusLowestListingExtraPages";
 const LOWEST_LISTING_PANEL_ID = "steamPyPlusLowestListingPricePanel";
 const LOWEST_LISTING_MARKER_ATTR = "data-steam-py-plus-lowest-price";
-const FILTER_ANCHOR_SELECTOR = ".tag.flex-row.align-items-center";
 const GAME_BLOCK_SELECTOR = ".gameblock";
-const SUPPORTED_REGIONS = new Set(["cn", "ru", "us", "tl"]);
 const QUERY_CONCURRENCY = 2;
 const QUERY_INTERVAL_MIN_MS = 300;
 const QUERY_INTERVAL_MAX_MS = 600;
 const EXTRA_PAGES = 3;
+const DEFAULT_THRESHOLD = "";
+const DEFAULT_MAX_OUT_OF_POCKET = "";
+const DEFAULT_PAGE_COUNT = "1";
 
 export function isAllBelowThreshold(games, threshold) {
   if (threshold === null || threshold === undefined) return false;
   if (!Array.isArray(games) || games.length === 0) return false;
   return games.every((game) => Number(game?.keyPrice) < Number(threshold));
-}
-
-export function normalizeSteamPyRegion(value) {
-  const region = String(value ?? "").trim().toLowerCase();
-  return SUPPORTED_REGIONS.has(region) ? region : "cn";
-}
-
-export function parseThreshold(value) {
-  if (value === null || value === undefined || String(value).trim() === "") return null;
-  const number = Number(value);
-  return Number.isFinite(number) && number >= 0 ? number : null;
 }
 
 export function isPriceInRange(price, threshold, maxPrice) {
@@ -72,15 +73,6 @@ export function parseLowestInStockListing(content) {
   };
 }
 
-function formatPrice(value) {
-  const number = Number(value);
-  return Number.isFinite(number) ? `￥${number.toFixed(2)}` : "--";
-}
-
-function waitFor(milliseconds) {
-  return new Promise((resolve) => setTimeout(resolve, milliseconds));
-}
-
 export function createSteamPyLowestListingPriceController({
   client,
   shouldShow = null,
@@ -92,17 +84,18 @@ export function createSteamPyLowestListingPriceController({
   let thresholdInput = null;
   let maxOutOfPocketInput = null;
   let pageCountInput = null;
-  let qualifyOnlyCheckbox = null;
-  let panel = null;
+  let configPanel = null;
+  let scanPanel = null;
   let querying = false;
   let queryGeneration = 0;
-  let menusRegistered = false;
   let activePageCount = 1;
   let activeFilterExtraPages = true;
   let activeLastCheckedPage = 1;
   let activeBasePageNumber = 1;
   let activeRequestCount = 0;
   let activeTotalRequests = 0;
+  let queryAbortController = null;
+  let closeWaiters = [];
 
   function gameList() {
     return Array.isArray(vm?.gameList) ? vm.gameList : [];
@@ -110,14 +103,6 @@ export function createSteamPyLowestListingPriceController({
 
   function gameBlocks() {
     return document.querySelectorAll(GAME_BLOCK_SELECTOR);
-  }
-
-  function gameIdOf(game) {
-    return game?.id ?? game?.gameId ?? null;
-  }
-
-  function gameNameOf(game) {
-    return game?.gameName || game?.name || `gameId ${gameIdOf(game) ?? "未知"}`;
   }
 
   function resolveRegion() {
@@ -129,8 +114,7 @@ export function createSteamPyLowestListingPriceController({
   }
 
   function registerMenu() {
-    if (menusRegistered || typeof GM_registerMenuCommand !== "function") return;
-    menusRegistered = true;
+    if (typeof GM_registerMenuCommand !== "function") return;
     const enabled = isFilterExtraPagesEnabled();
     GM_registerMenuCommand(
       `跨页套用价格筛选：${enabled ? "已开启（点击关闭）" : "已关闭（点击开启）"}`,
@@ -140,24 +124,21 @@ export function createSteamPyLowestListingPriceController({
         if (typeof GM_notification === "function") {
           GM_notification(`跨页套用价格筛选已${next ? "开启" : "关闭"}`);
         }
-        menusRegistered = false;
-        registerMenu();
       },
       { id: LOWEST_LISTING_FILTER_EXTRA_PAGES_MENU_ID },
     );
   }
 
-  let closeWaiters = [];
-
   function closePanel() {
     queryGeneration += 1;
     querying = false;
+    queryAbortController?.abort();
+    queryAbortController = null;
     const waiters = closeWaiters;
     closeWaiters = [];
     waiters.forEach((resolve) => resolve());
-    panel?.remove();
-    panel = null;
-    qualifyOnlyCheckbox = null;
+    scanPanel?.close();
+    scanPanel = null;
   }
 
   function clearMarkers() {
@@ -168,10 +149,6 @@ export function createSteamPyLowestListingPriceController({
   function renderMarker(index, result) {
     const block = gameBlocks()[index];
     if (!block) return;
-    const existing = block.querySelector(`[${LOWEST_LISTING_MARKER_ATTR}]`);
-    existing?.remove();
-    const marker = document.createElement("div");
-    marker.setAttribute(LOWEST_LISTING_MARKER_ATTR, "true");
     let text;
     let color;
     if (result.ok) {
@@ -184,98 +161,24 @@ export function createSteamPyLowestListingPriceController({
       text = result.error || "查询失败";
       color = "#f59e0b";
     }
-    marker.textContent = text;
-    marker.style.cssText = `font-size:.12rem;line-height:.16rem;color:${color};padding:0 .04rem;`;
-    const priceContainer = block.querySelector(".gameFoot");
-    (priceContainer || block).append(marker);
-  }
-
-  function createPanel() {
-    document.getElementById(LOWEST_LISTING_STYLE_ID)?.remove();
-    const style = document.createElement("style");
-    style.id = LOWEST_LISTING_STYLE_ID;
-    style.textContent = `.${STEAM_LINK_CLASS} { color: #1a9fff; } .${STEAM_LINK_CLASS}:visited { color: #9a9a9a; }`;
-    document.head.appendChild(style);
-    const overlay = document.createElement("div");
-    overlay.id = LOWEST_LISTING_PANEL_ID;
-    overlay.style.cssText = "position:fixed;z-index:10000;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.38);";
-    const dialog = document.createElement("section");
-    dialog.style.cssText = "width:min(8rem,94vw);height:min(80vh,8.5rem);display:flex;flex-direction:column;gap:.12rem;padding:.2rem;border-radius:.08rem;background:#fff;color:#17233d;box-sizing:border-box;";
-    const header = document.createElement("div");
-    header.style.cssText = "display:flex;align-items:center;justify-content:space-between;";
-    const title = document.createElement("h3");
-    title.style.cssText = "margin:0;font-size:.18rem;";
-    title.textContent = "满减可用挂单";
-    const close = document.createElement("button");
-    close.type = "button";
-    close.className = "ivu-btn ivu-btn-default ivu-btn-sm";
-    close.textContent = "×";
-    close.style.cssText = "min-width:.3rem;padding:0;font-size:.2rem;line-height:.3rem;cursor:pointer;";
-    close.addEventListener("click", closePanel);
-    header.append(title, close);
-
-    const progressRow = document.createElement("div");
-    progressRow.style.cssText = "display:flex;align-items:center;justify-content:space-between;";
-    const progress = document.createElement("div");
-    progress.dataset.steamPyPlusLowestProgress = "true";
-    progress.style.cssText = "font-size:.13rem;color:#666;";
-    const qualifyOnly = document.createElement("label");
-    qualifyOnly.style.cssText = "display:flex;align-items:center;gap:.05rem;font-size:.13rem;color:#17233d;cursor:pointer;";
-    const savedQualifyOnly = getValue?.(LOWEST_LISTING_QUALIFY_ONLY_STORAGE_KEY, true);
-    const qualifyCheckbox = document.createElement("input");
-    qualifyCheckbox.type = "checkbox";
-    qualifyCheckbox.checked = savedQualifyOnly !== false;
-    qualifyCheckbox.dataset.steamPyPlusLowestQualifyOnly = "true";
-    qualifyCheckbox.style.cssText = "margin:0;cursor:pointer;";
-    qualifyCheckbox.addEventListener("change", () => {
-      setValue?.(LOWEST_LISTING_QUALIFY_ONLY_STORAGE_KEY, qualifyCheckbox.checked);
-      applyQualifyFilter();
-    });
-    qualifyOnlyCheckbox = qualifyCheckbox;
-    qualifyOnly.append(qualifyCheckbox, document.createTextNode("仅显示可用"));
-    progressRow.append(progress, qualifyOnly);
-
-    const tableWrap = document.createElement("div");
-    tableWrap.style.cssText = "flex:1;overflow:auto;min-height:0;";
-    const table = document.createElement("table");
-    table.style.cssText = "width:100%;border-collapse:collapse;font-size:.13rem;";
-    const thead = document.createElement("thead");
-    const headRow = document.createElement("tr");
-    headRow.style.cssText = "background:#f5f7fa;";
-    [["游戏", "1"], ["可用挂单价", "0.9"], ["状态", "1"]].forEach(([text]) => {
-      const th = document.createElement("th");
-      th.textContent = text;
-      th.style.cssText = "padding:.08rem .1rem;border:1px solid #e8eaec;text-align:left;";
-      headRow.append(th);
-    });
-    thead.append(headRow);
-    const tbody = document.createElement("tbody");
-    table.append(thead, tbody);
-    tableWrap.append(table);
-
-    dialog.append(header, progressRow, tableWrap);
-    overlay.append(dialog);
-    overlay.addEventListener("click", (event) => {
-      if (event.target === overlay) closePanel();
-    });
-    document.body.append(overlay);
-    return overlay;
+    renderScanMarker({ block, markerAttr: LOWEST_LISTING_MARKER_ATTR, text, color });
   }
 
   function renderProgress(completed, total) {
-    const element = panel?.querySelector("[data-steam-py-plus-lowest-progress]");
-    if (!element) return;
-    const qualifyCount = panel
-      ? [...panel.querySelectorAll("tbody tr[data-qualify='1']")].length
-      : 0;
+    const tbody = scanPanel?.getTbody();
+    const qualifyCount = tbody ? [...tbody.querySelectorAll("tr[data-qualify='1']")].length : 0;
     const currentPage = Math.max(1, activeLastCheckedPage - activeBasePageNumber + 1);
     const filterLabel = activeFilterExtraPages ? "开" : "关";
-    element.textContent = `已处理 ${completed}/${total} · 可用 ${qualifyCount} · 第 ${currentPage}/${activePageCount} 页 · 筛选 ${filterLabel} · 请求 ${activeRequestCount}/${activeTotalRequests}`;
+    const done = completed >= total;
+    scanPanel?.renderProgress(
+      `${done ? "✅" : "⏳"} 已处理 ${completed}/${total} · 可用 ${qualifyCount} · 第 ${currentPage}/${activePageCount} 页 · 筛选 ${filterLabel} · 请求 ${activeRequestCount}/${activeTotalRequests}`,
+      { color: done ? "#16a34a" : "#2d8cf0", bold: done },
+    );
   }
 
   function renderRow(index, game, result, region) {
-    if (!panel) return;
-    const tbody = panel.querySelector("tbody");
+    const tbody = scanPanel?.getTbody();
+    if (!tbody) return;
     let row = tbody.children[index];
     if (!row) {
       row = document.createElement("tr");
@@ -284,35 +187,9 @@ export function createSteamPyLowestListingPriceController({
     row.replaceChildren();
     const qualify = result.ok;
     row.dataset.qualify = qualify ? "1" : "0";
-    row.style.display = qualifyOnlyCheckbox?.checked && !qualify ? "none" : "";
     const name = document.createElement("td");
     name.style.cssText = "display:flex;align-items:center;padding:.06rem .1rem;border:1px solid #e8eaec;";
-    const gameId = gameIdOf(game);
-    const appId = game?.appId;
-    const nameText = gameNameOf(game);
-    if (gameId) {
-      const detailLink = document.createElement("a");
-      detailLink.textContent = nameText;
-      detailLink.href = `https://steampy.com/cdkDetail?name=${region}&gameId=${gameId}`;
-      detailLink.target = "_blank";
-      detailLink.rel = "noopener noreferrer";
-      detailLink.title = "打开 SteamPy 详情页";
-      detailLink.style.cssText = "color:#2d8cf0;text-decoration:none;";
-      name.append(detailLink);
-    } else {
-      name.textContent = nameText;
-    }
-    if (appId) {
-      const steamLink = document.createElement("a");
-      steamLink.textContent = "Steam";
-      steamLink.href = `https://store.steampowered.com/app/${appId}/`;
-      steamLink.target = "_blank";
-      steamLink.rel = "noopener noreferrer";
-      steamLink.title = "打开 Steam 商店页";
-      steamLink.className = STEAM_LINK_CLASS;
-      steamLink.style.cssText = "margin-left:auto;font-size:.11rem;text-decoration:none;";
-      name.append(steamLink);
-    }
+    appendGameLinks(name, game, region);
     const price = document.createElement("td");
     price.style.cssText = "padding:.06rem .1rem;border:1px solid #e8eaec;font-weight:bold;";
     const status = document.createElement("td");
@@ -345,22 +222,13 @@ export function createSteamPyLowestListingPriceController({
     row.append(name, price, status);
   }
 
-  function applyQualifyFilter() {
-    if (!panel) return;
-    const onlyQualify = qualifyOnlyCheckbox?.checked;
-    panel.querySelectorAll("tbody tr").forEach((row) => {
-      const qualify = row.dataset.qualify === "1";
-      row.style.display = onlyQualify && !qualify ? "none" : "";
-    });
-  }
-
-  async function queryGame(game, region, threshold, maxPrice) {
+  async function queryGame(game, region, threshold, maxPrice, signal) {
     const gameId = gameIdOf(game);
     if (gameId === null || gameId === undefined || gameId === "") {
       return { ok: false, error: "缺少 gameId" };
     }
     activeRequestCount += 1;
-    const firstResponse = await client.fetchKeySaleList({ region, gameId });
+    const firstResponse = await client.fetchKeySaleList({ region, gameId, signal });
     const firstContent = firstResponse?.content ?? firstResponse?.result?.content ?? firstResponse?.result ?? firstResponse;
     const firstListings = Array.isArray(firstContent) ? firstContent : [];
     const foundInFirst = parseInRangeListing(firstListings, threshold, maxPrice);
@@ -373,7 +241,7 @@ export function createSteamPyLowestListingPriceController({
       for (let pageNumber = 2; pageNumber <= EXTRA_PAGES; pageNumber += 1) {
         try {
           activeRequestCount += 1;
-          const pageResponse = await client.fetchKeySaleList({ region, gameId, pageNumber });
+          const pageResponse = await client.fetchKeySaleList({ region, gameId, pageNumber, signal });
           const pageContent = pageResponse?.content ?? pageResponse?.result?.content ?? pageResponse?.result ?? pageResponse;
           const pageListings = Array.isArray(pageContent) ? pageContent : [];
           if (!pageListings.length) break;
@@ -405,11 +273,11 @@ export function createSteamPyLowestListingPriceController({
     const maxPrice = maxOutOfPocket === null ? Infinity : (threshold ?? 0) + maxOutOfPocket;
     const region = resolveRegion();
     const generation = ++queryGeneration;
-    const firstPageGames = gameList();
-    const firstPageCount = firstPageGames.length;
+    queryAbortController?.abort();
+    queryAbortController = new AbortController();
+    const signal = queryAbortController.signal;
     if (threshold === null) {
-      const element = panel?.querySelector("[data-steam-py-plus-lowest-progress]");
-      if (element) element.textContent = "请先输入满减门槛金额";
+      scanPanel?.renderProgress("请先输入满减门槛金额", { color: "#cb2634", bold: true });
       return;
     }
     const pageCount = Math.max(1, Math.floor(parseThreshold(pageCountInput?.value) ?? 1));
@@ -419,7 +287,9 @@ export function createSteamPyLowestListingPriceController({
     activeBasePageNumber = currentPageNumber;
     activeLastCheckedPage = currentPageNumber;
     activeRequestCount = 0;
-    renderProgress(0, firstPageCount);
+    renderProgress(0, 0);
+    const firstPageGames = gameList();
+    const firstPageCount = firstPageGames.length;
     let games = firstPageGames;
     if (pageCount > 1 && client?.fetchSteamGameKeyHot) {
       const searchForm = vm?.searchForm || {};
@@ -428,7 +298,7 @@ export function createSteamPyLowestListingPriceController({
       for (let pageNumber = currentPageNumber + 1; pageNumber <= currentPageNumber + pageCount - 1; pageNumber += 1) {
         try {
           activeRequestCount += 1;
-          const pageResponse = await client.fetchSteamGameKeyHot({ ...searchForm, pageNumber, pageSize });
+          const pageResponse = await client.fetchSteamGameKeyHot({ ...searchForm, pageNumber, pageSize }, { signal });
           activeLastCheckedPage = pageNumber;
           const pageGames = pageResponse?.content ?? pageResponse?.result?.content ?? [];
           if (!Array.isArray(pageGames) || pageGames.length === 0) break;
@@ -449,10 +319,10 @@ export function createSteamPyLowestListingPriceController({
     if (!total) return;
     querying = true;
     closeWaiters = [];
-    const tbody = panel?.querySelector("tbody");
+    const tbody = scanPanel?.getTbody();
     for (let index = 0; index < total; index += 1) {
       const row = document.createElement("tr");
-      tbody.append(row);
+      tbody?.append(row);
     }
     let completed = 0;
     let nextIndex = 0;
@@ -471,7 +341,7 @@ export function createSteamPyLowestListingPriceController({
           const closePromise = new Promise((resolve) => closeWaiters.push(resolve));
           try {
             const outcome = await Promise.race([
-              queryGame(game, region, threshold, maxPrice).then((value) => ({ closed: false, value })),
+              queryGame(game, region, threshold, maxPrice, signal).then((value) => ({ closed: false, value })),
               closePromise.then(() => ({ closed: true })),
             ]);
             if (outcome.closed) return;
@@ -499,10 +369,9 @@ export function createSteamPyLowestListingPriceController({
     if (generation !== queryGeneration) return;
     activeTotalRequests = activeRequestCount;
     renderProgress(total, total);
-    applyQualifyFilter();
+    scanPanel?.applyFilter();
     if (client?.isTokenInvalid?.()) {
-      const element = panel?.querySelector("[data-steam-py-plus-lowest-progress]");
-      if (element) element.textContent = "已停止：AccessToken 已失效，请重新登录后刷新页面";
+      scanPanel?.renderProgress("已停止：AccessToken 已失效，请重新登录后刷新页面", { color: "#cb2634", bold: true });
     }
   }
 
@@ -521,47 +390,109 @@ export function createSteamPyLowestListingPriceController({
     if (pageCountInput) pageCountInput.value = String(pageCount ?? "");
   }
 
-  function startQuery() {
+  function createConfigInput(id, type, placeholder, title, style) {
+    const input = document.createElement("input");
+    input.id = id;
+    input.type = type;
+    input.placeholder = placeholder;
+    input.title = title;
+    input.style.cssText = style;
+    return input;
+  }
+
+  function openConfigPanel() {
+    if (configPanel) return;
+    const overlay = document.createElement("div");
+    overlay.style.cssText = "position:fixed;z-index:10000;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.38);";
+    const dialog = document.createElement("section");
+    dialog.style.cssText = "width:min(5.2rem,92vw);padding:.2rem;border-radius:.08rem;background:#fff;color:#17233d;box-sizing:border-box;";
+    const title = document.createElement("h3");
+    title.style.cssText = "margin:0 0 .16rem;font-size:.18rem;";
+    title.textContent = "满减可用挂单参数";
+    const fieldStyle = "display:flex;align-items:center;justify-content:space-between;gap:.1rem;margin-bottom:.1rem;font-size:.13rem;";
+    const inputStyle = "width:2.4rem;height:.3rem;padding:0 .08rem;border:1px solid #dcdee2;border-radius:.04rem;font-size:.13rem;color:#17233d;box-sizing:border-box;";
+    const fields = document.createElement("div");
+    const makeField = (labelText, input) => {
+      const label = document.createElement("label");
+      label.style.cssText = fieldStyle;
+      const span = document.createElement("span");
+      span.textContent = labelText;
+      label.append(span, input);
+      return label;
+    };
+    thresholdInput = createConfigInput(LOWEST_LISTING_THRESHOLD_INPUT_ID, "number", "如 20", "挂单价格需达到该金额才能使用满减券", inputStyle);
+    maxOutOfPocketInput = createConfigInput(LOWEST_LISTING_MAX_OUT_OF_POCKET_INPUT_ID, "number", "可留空", "用券后自付金额上限（挂单价上限 = 满减门槛 + 自付上限），留空表示不设上限", inputStyle);
+    pageCountInput = createConfigInput(LOWEST_LISTING_PAGE_COUNT_INPUT_ID, "number", "1", "查询的游戏页数，留空为 1（仅当前页）；大于 1 时会自动继续查后续页游戏", inputStyle);
+    fields.append(
+      makeField("满减门槛（元）", thresholdInput),
+      makeField("自付上限（元，可空）", maxOutOfPocketInput),
+      makeField("查询页数", pageCountInput),
+    );
+    const hint = document.createElement("p");
+    hint.style.cssText = "margin:.1rem 0 0;font-size:.12rem;color:#999;";
+    hint.textContent = "查找挂单价达到“满减门槛”、用券后自付不超“门槛+自付上限”的有库存挂单。结果标注在卡片上并以面板列出。";
+    const actions = document.createElement("div");
+    actions.style.cssText = "display:flex;align-items:center;gap:.1rem;margin-top:.16rem;";
+    const reset = document.createElement("button");
+    reset.type = "button";
+    reset.className = "ivu-btn ivu-btn-default ivu-btn-sm";
+    reset.textContent = "重置默认值";
+    reset.title = "将参数恢复为默认：满减门槛留空、自付上限留空、页数 1";
+    reset.style.cssText = "margin-right:auto;";
+    reset.addEventListener("click", () => {
+      if (thresholdInput) thresholdInput.value = DEFAULT_THRESHOLD;
+      if (maxOutOfPocketInput) maxOutOfPocketInput.value = DEFAULT_MAX_OUT_OF_POCKET;
+      if (pageCountInput) pageCountInput.value = DEFAULT_PAGE_COUNT;
+      persistInputs();
+    });
+    const cancel = document.createElement("button");
+    cancel.type = "button";
+    cancel.className = "ivu-btn ivu-btn-default ivu-btn-sm";
+    cancel.textContent = "取消";
+    cancel.addEventListener("click", closeConfigPanel);
+    const start = document.createElement("button");
+    start.type = "button";
+    start.className = "ivu-btn ivu-btn-primary ivu-btn-sm";
+    start.textContent = "开始查询";
+    start.addEventListener("click", runScan);
+    actions.append(reset, cancel, start);
+    dialog.append(title, fields, hint, actions);
+    overlay.append(dialog);
+    overlay.addEventListener("click", (event) => {
+      if (event.target === overlay) closeConfigPanel();
+    });
+    document.body.append(overlay);
+    configPanel = overlay;
+    restoreInputs();
+  }
+
+  function closeConfigPanel() {
+    configPanel?.remove();
+    configPanel = null;
+  }
+
+  function runScan() {
     if (querying) return;
     persistInputs();
+    closeConfigPanel();
     clearMarkers();
-    panel = createPanel();
+    scanPanel = createScanPanel({
+      title: "满减可用挂单",
+      panelId: LOWEST_LISTING_PANEL_ID,
+      checkboxLabel: "仅显示可用",
+      checkboxStorageKey: LOWEST_LISTING_QUALIFY_ONLY_STORAGE_KEY,
+      getValue,
+      setValue,
+    });
+    scanPanel.open();
     runQuery();
   }
 
   function mountButton() {
-    if (button?.isConnected && thresholdInput?.isConnected && maxOutOfPocketInput?.isConnected && pageCountInput?.isConnected) return true;
-    const anchor = document.querySelector(FILTER_ANCHOR_SELECTOR);
+    if (button?.isConnected) return true;
+    const anchor = document.querySelector(".tag.flex-row.align-items-center");
     if (!anchor) return false;
     document.getElementById(LOWEST_LISTING_BUTTON_ID)?.remove();
-    document.getElementById(LOWEST_LISTING_THRESHOLD_INPUT_ID)?.remove();
-    document.getElementById(LOWEST_LISTING_MAX_OUT_OF_POCKET_INPUT_ID)?.remove();
-    document.getElementById(LOWEST_LISTING_PAGE_COUNT_INPUT_ID)?.remove();
-    thresholdInput = document.createElement("input");
-    thresholdInput.id = LOWEST_LISTING_THRESHOLD_INPUT_ID;
-    thresholdInput.type = "number";
-    thresholdInput.min = "0";
-    thresholdInput.step = "0.01";
-    thresholdInput.placeholder = "满减门槛";
-    thresholdInput.title = "挂单价格需达到该金额才能使用满减券";
-    thresholdInput.style.cssText = "width:.9rem;height:.28rem;margin-left:.08rem;padding:0 .06rem;border:1px solid #dcdee2;border-radius:.04rem;font-size:.13rem;color:#17233d;box-sizing:border-box;vertical-align:middle;";
-    maxOutOfPocketInput = document.createElement("input");
-    maxOutOfPocketInput.id = LOWEST_LISTING_MAX_OUT_OF_POCKET_INPUT_ID;
-    maxOutOfPocketInput.type = "number";
-    maxOutOfPocketInput.min = "0";
-    maxOutOfPocketInput.step = "0.01";
-    maxOutOfPocketInput.placeholder = "自付≤";
-    maxOutOfPocketInput.title = "用券后自付金额上限（挂单价上限 = 满减门槛 + 自付上限）";
-    maxOutOfPocketInput.style.cssText = "width:.9rem;height:.28rem;margin-left:.08rem;padding:0 .06rem;border:1px solid #dcdee2;border-radius:.04rem;font-size:.13rem;color:#17233d;box-sizing:border-box;vertical-align:middle;";
-    pageCountInput = document.createElement("input");
-    pageCountInput.id = LOWEST_LISTING_PAGE_COUNT_INPUT_ID;
-    pageCountInput.type = "number";
-    pageCountInput.min = "1";
-    pageCountInput.max = "10";
-    pageCountInput.step = "1";
-    pageCountInput.placeholder = "1";
-    pageCountInput.title = "查询的游戏页数，留空为 1（仅当前页）；大于1时，若第一页并非全是超低价，会自动继续查后续页游戏（后续页为未筛选列表）。";
-    pageCountInput.style.cssText = "width:.5rem;height:.28rem;margin-left:.08rem;padding:0 .04rem;border:1px solid #dcdee2;border-radius:.04rem;font-size:.13rem;color:#17233d;box-sizing:border-box;vertical-align:middle;text-align:center;";
     button = document.createElement("button");
     button.id = LOWEST_LISTING_BUTTON_ID;
     button.type = "button";
@@ -569,9 +500,8 @@ export function createSteamPyLowestListingPriceController({
     button.textContent = "满减挂单";
     button.title = "查找挂单价达到“满减门槛”、用券后自付不超“门槛+自付上限”的有库存挂单（自付可留空表示不设上限）。结果标注在卡片上并以面板列出。";
     button.style.cssText = "margin-left:.08rem;";
-    button.addEventListener("click", startQuery);
-    anchor.append(thresholdInput, maxOutOfPocketInput, button, pageCountInput);
-    restoreInputs();
+    button.addEventListener("click", openConfigPanel);
+    anchor.append(button);
     return true;
   }
 
@@ -585,16 +515,17 @@ export function createSteamPyLowestListingPriceController({
   function cleanup() {
     queryGeneration += 1;
     querying = false;
+    queryAbortController?.abort();
+    queryAbortController = null;
     clearMarkers();
+    closeConfigPanel();
+    scanPanel?.close();
+    scanPanel = null;
     button?.remove();
     button = null;
-    thresholdInput?.remove();
     thresholdInput = null;
-    maxOutOfPocketInput?.remove();
     maxOutOfPocketInput = null;
-    pageCountInput?.remove();
     pageCountInput = null;
-    qualifyOnlyCheckbox = null;
     vm = null;
   }
 
