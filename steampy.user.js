@@ -3,7 +3,7 @@
 // @name:zh-CN      SteamPy Plus
 // @name:en         SteamPy Plus
 // @namespace       https://github.com/blue-bird1/scriptcat/steampy-lowest-listing-price
-// @version         1.1.0.202612040053
+// @version         1.1.0.202612040105
 // @description     增强购买Steampy密钥的体验：价格筛选、满减可用挂单查看、低价挂单扫描、游戏清单管理，支持鼠标中键打开Steam页面。
 // @description:en  Enhance Steampy key purchasing: price filters, coupon-eligible listings, bargain listing scan, game list management, and middle-click to open Steam pages.
 // @match           https://steampy.com/*
@@ -713,6 +713,12 @@
     }
   }
   var TRACKER_MARK_LABELS = Object.freeze({ ignored: "忽略", owned: "已有" });
+  function hasSteamReviews(game) {
+    const totalReviews = Number(game?.steamApp?.totalReviews);
+    if (Number.isFinite(totalReviews) && totalReviews > 0) return true;
+    const desc = String(game?.steamApp?.reviewScoreDesc || "").trim();
+    return Boolean(desc) && desc !== "无用户评测";
+  }
   function steamRatingLabel(rating, reviewScoreDesc) {
     const desc = String(reviewScoreDesc || "").trim();
     if (desc) {
@@ -783,6 +789,7 @@
   });
   var RATE_LIMIT_PATTERN = /频繁|限流|请求过快|too many|429/i;
   var BARGAIN_SCAN_USE_FILTER_KEY = "steamPyPlusBargainUseFilter";
+  var BARGAIN_SCAN_ONLY_REVIEWED_STORAGE_KEY = "steamPyPlusBargainOnlyReviewed";
   var DEFAULT_MIN_NORMAL_PRICE = 0.6;
   var DEFAULT_ABS_LOW_PRICE = 0.1;
   var DEFAULT_DISCOUNT_RATIO = 20;
@@ -861,6 +868,7 @@
     let ratioInput = null;
     let amountCapInput = null;
     let pageCountInput = null;
+    let onlyReviewedCheckbox = null;
     let useFilterCheckbox = null;
     let speedSelect = null;
     let scanPanel = null;
@@ -1069,12 +1077,14 @@
       const speedPreset = SPEED_PRESETS[activeSpeed] || SPEED_PRESETS.normal;
       const games = [];
       const seenGameIds = /* @__PURE__ */ new Set();
+      const onlyReviewed = getValue?.(BARGAIN_SCAN_ONLY_REVIEWED_STORAGE_KEY, false) === true;
       const appendGame = (game, cardIndex) => {
         const gameId = gameIdOf(game);
         if (gameId !== null && gameId !== void 0 && gameId !== "") {
           if (seenGameIds.has(gameId)) return;
           seenGameIds.add(gameId);
         }
+        if (onlyReviewed && !hasSteamReviews(game)) return;
         games.push({ game, cardIndex });
       };
       if (useFilter && typeof shouldShow === "function") {
@@ -1249,6 +1259,17 @@
       useFilterCheckbox.title = "跨页扫描时遵循当前 DLC/价格/已拥有过滤，减少无效请求（默认开启）";
       useFilterCheckbox.style.cssText = "margin:0;cursor:pointer;";
       filterOption.append(useFilterCheckbox, document.createTextNode("遵循当前 DLC/价格筛选（减少请求）"));
+      onlyReviewedCheckbox = document.createElement("input");
+      onlyReviewedCheckbox.type = "checkbox";
+      onlyReviewedCheckbox.title = "跳过没有 Steam 评价的游戏，减少请求数";
+      onlyReviewedCheckbox.style.cssText = "margin:0;cursor:pointer;";
+      onlyReviewedCheckbox.checked = getValue?.(BARGAIN_SCAN_ONLY_REVIEWED_STORAGE_KEY, false) === true;
+      onlyReviewedCheckbox.addEventListener("change", () => {
+        setValue?.(BARGAIN_SCAN_ONLY_REVIEWED_STORAGE_KEY, onlyReviewedCheckbox.checked);
+      });
+      const onlyReviewedOption = document.createElement("label");
+      onlyReviewedOption.style.cssText = "display:flex;align-items:center;gap:.05rem;margin:.08rem 0 0;font-size:.12rem;color:#17233d;cursor:pointer;";
+      onlyReviewedOption.append(onlyReviewedCheckbox, document.createTextNode("只扫描有 Steam 评价的游戏（减少请求）"));
       const actions = document.createElement("div");
       actions.style.cssText = "display:flex;align-items:center;gap:.1rem;margin-top:.16rem;";
       const reset = document.createElement("button");
@@ -1264,6 +1285,7 @@
         if (amountCapInput) amountCapInput.value = "";
         if (pageCountInput) pageCountInput.value = "1";
         if (useFilterCheckbox) useFilterCheckbox.checked = true;
+        if (onlyReviewedCheckbox) onlyReviewedCheckbox.checked = false;
         if (speedSelect) speedSelect.value = "normal";
         persistInputs();
       });
@@ -1278,7 +1300,7 @@
       start2.textContent = "开始扫描";
       start2.addEventListener("click", runScan);
       actions.append(reset, cancel, start2);
-      dialog.append(title, fields, hint, filterOption, actions);
+      dialog.append(title, fields, hint, filterOption, onlyReviewedOption, actions);
       overlay.append(dialog);
       dialog.addEventListener("keydown", (event) => {
         if (event.key === "Enter") {
@@ -1360,6 +1382,7 @@
       ratioInput = null;
       amountCapInput = null;
       pageCountInput = null;
+      onlyReviewedCheckbox = null;
       vm = null;
     }
     return { cleanup, clearMarkers, start };
@@ -1669,6 +1692,7 @@
   var LOWEST_LISTING_MAX_OUT_OF_POCKET_STORAGE_KEY = "steamPyPlusLowestListingMaxOutOfPocket";
   var LOWEST_LISTING_QUALIFY_ONLY_STORAGE_KEY = "steamPyPlusLowestListingQualifyOnly";
   var LOWEST_LISTING_PAGE_COUNT_STORAGE_KEY = "steamPyPlusLowestListingPageCount";
+  var LOWEST_LISTING_ONLY_REVIEWED_STORAGE_KEY = "steamPyPlusLowestListingOnlyReviewed";
   var LOWEST_LISTING_FILTER_EXTRA_PAGES_STORAGE_KEY = "steamPyPlusLowestListingFilterExtraPages";
   var LOWEST_LISTING_FILTER_EXTRA_PAGES_MENU_ID = "steam-py-plus-lowest-filter-extra-pages";
   var DEFAULT_FILTER_EXTRA_PAGES = true;
@@ -1714,6 +1738,7 @@
     let thresholdInput = null;
     let maxOutOfPocketInput = null;
     let pageCountInput = null;
+    let onlyReviewedCheckbox = null;
     let configPanel = null;
     let scanPanel = null;
     let querying = false;
@@ -1936,12 +1961,14 @@
       const firstPageCount = firstPageGames.length;
       const games = [];
       const seenGameIds = /* @__PURE__ */ new Set();
+      const onlyReviewed = getValue?.(LOWEST_LISTING_ONLY_REVIEWED_STORAGE_KEY, false) === true;
       const appendGame = (game, cardIndex) => {
         const gameId = gameIdOf(game);
         if (gameId !== null && gameId !== void 0 && gameId !== "") {
           if (seenGameIds.has(gameId)) return;
           seenGameIds.add(gameId);
         }
+        if (onlyReviewed && !hasSteamReviews(game)) return;
         games.push({ game, cardIndex });
       };
       firstPageGames.forEach((game, index) => appendGame(game, index));
@@ -2075,6 +2102,17 @@
       const hint = document.createElement("p");
       hint.style.cssText = "margin:.1rem 0 0;font-size:.12rem;color:#999;";
       hint.textContent = "查找挂单价达到“满减门槛”、用券后自付不超“门槛+自付上限”的有库存挂单。结果标注在卡片上并以面板列出。";
+      onlyReviewedCheckbox = document.createElement("input");
+      onlyReviewedCheckbox.type = "checkbox";
+      onlyReviewedCheckbox.title = "跳过没有 Steam 评价的游戏，减少请求数";
+      onlyReviewedCheckbox.style.cssText = "margin:0;cursor:pointer;";
+      onlyReviewedCheckbox.checked = getValue?.(LOWEST_LISTING_ONLY_REVIEWED_STORAGE_KEY, false) === true;
+      onlyReviewedCheckbox.addEventListener("change", () => {
+        setValue?.(LOWEST_LISTING_ONLY_REVIEWED_STORAGE_KEY, onlyReviewedCheckbox.checked);
+      });
+      const onlyReviewedOption = document.createElement("label");
+      onlyReviewedOption.style.cssText = "display:flex;align-items:center;gap:.05rem;margin:.08rem 0 0;font-size:.12rem;color:#17233d;cursor:pointer;";
+      onlyReviewedOption.append(onlyReviewedCheckbox, document.createTextNode("只扫描有 Steam 评价的游戏（减少请求）"));
       const actions = document.createElement("div");
       actions.style.cssText = "display:flex;align-items:center;gap:.1rem;margin-top:.16rem;";
       const reset = document.createElement("button");
@@ -2087,6 +2125,7 @@
         if (thresholdInput) thresholdInput.value = DEFAULT_THRESHOLD;
         if (maxOutOfPocketInput) maxOutOfPocketInput.value = DEFAULT_MAX_OUT_OF_POCKET;
         if (pageCountInput) pageCountInput.value = DEFAULT_PAGE_COUNT;
+        if (onlyReviewedCheckbox) onlyReviewedCheckbox.checked = false;
         persistInputs();
       });
       const cancel = document.createElement("button");
@@ -2100,7 +2139,7 @@
       start2.textContent = "开始查询";
       start2.addEventListener("click", runScan);
       actions.append(reset, cancel, start2);
-      dialog.append(title, fields, hint, actions);
+      dialog.append(title, fields, hint, onlyReviewedOption, actions);
       overlay.append(dialog);
       dialog.addEventListener("keydown", (event) => {
         if (event.key === "Enter") {
@@ -2179,6 +2218,7 @@
       thresholdInput = null;
       maxOutOfPocketInput = null;
       pageCountInput = null;
+      onlyReviewedCheckbox = null;
       vm = null;
     }
     return { cleanup, clearMarkers, registerMenu, start };

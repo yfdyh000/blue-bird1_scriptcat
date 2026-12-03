@@ -250,6 +250,13 @@ export function appendGameLinks(td, game, region, { displayName } = {}) {
 
 export const TRACKER_MARK_LABELS = Object.freeze({ ignored: "忽略", owned: "已有" });
 
+export function hasSteamReviews(game) {
+  const totalReviews = Number(game?.steamApp?.totalReviews);
+  if (Number.isFinite(totalReviews) && totalReviews > 0) return true;
+  const desc = String(game?.steamApp?.reviewScoreDesc || "").trim();
+  return Boolean(desc) && desc !== "无用户评测";
+}
+
 export function steamRatingLabel(rating, reviewScoreDesc) {
   const desc = String(reviewScoreDesc || "").trim();
   if (desc) {

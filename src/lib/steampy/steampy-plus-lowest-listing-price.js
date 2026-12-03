@@ -6,6 +6,7 @@ import {
   formatPrice,
   gameIdOf,
   gameNameOf,
+  hasSteamReviews,
   injectSteamLinkVisitedStyle,
   normalizeSteamPyRegion,
   parseThreshold,
@@ -24,6 +25,7 @@ const LOWEST_LISTING_THRESHOLD_STORAGE_KEY = "steamPyPlusLowestListingThreshold"
 const LOWEST_LISTING_MAX_OUT_OF_POCKET_STORAGE_KEY = "steamPyPlusLowestListingMaxOutOfPocket";
 const LOWEST_LISTING_QUALIFY_ONLY_STORAGE_KEY = "steamPyPlusLowestListingQualifyOnly";
 const LOWEST_LISTING_PAGE_COUNT_STORAGE_KEY = "steamPyPlusLowestListingPageCount";
+const LOWEST_LISTING_ONLY_REVIEWED_STORAGE_KEY = "steamPyPlusLowestListingOnlyReviewed";
 const LOWEST_LISTING_FILTER_EXTRA_PAGES_STORAGE_KEY = "steamPyPlusLowestListingFilterExtraPages";
 const LOWEST_LISTING_FILTER_EXTRA_PAGES_MENU_ID = "steam-py-plus-lowest-filter-extra-pages";
 const DEFAULT_FILTER_EXTRA_PAGES = true;
@@ -90,6 +92,7 @@ export function createSteamPyLowestListingPriceController({
   let thresholdInput = null;
   let maxOutOfPocketInput = null;
   let pageCountInput = null;
+  let onlyReviewedCheckbox = null;
   let configPanel = null;
   let scanPanel = null;
   let querying = false;
@@ -329,12 +332,14 @@ export function createSteamPyLowestListingPriceController({
     const firstPageCount = firstPageGames.length;
     const games = [];
     const seenGameIds = new Set();
+    const onlyReviewed = getValue?.(LOWEST_LISTING_ONLY_REVIEWED_STORAGE_KEY, false) === true;
     const appendGame = (game, cardIndex) => {
       const gameId = gameIdOf(game);
       if (gameId !== null && gameId !== undefined && gameId !== "") {
         if (seenGameIds.has(gameId)) return;
         seenGameIds.add(gameId);
       }
+      if (onlyReviewed && !hasSteamReviews(game)) return;
       games.push({ game, cardIndex });
     };
     firstPageGames.forEach((game, index) => appendGame(game, index));
@@ -477,6 +482,17 @@ export function createSteamPyLowestListingPriceController({
     const hint = document.createElement("p");
     hint.style.cssText = "margin:.1rem 0 0;font-size:.12rem;color:#999;";
     hint.textContent = "查找挂单价达到“满减门槛”、用券后自付不超“门槛+自付上限”的有库存挂单。结果标注在卡片上并以面板列出。";
+    onlyReviewedCheckbox = document.createElement("input");
+    onlyReviewedCheckbox.type = "checkbox";
+    onlyReviewedCheckbox.title = "跳过没有 Steam 评价的游戏，减少请求数";
+    onlyReviewedCheckbox.style.cssText = "margin:0;cursor:pointer;";
+    onlyReviewedCheckbox.checked = getValue?.(LOWEST_LISTING_ONLY_REVIEWED_STORAGE_KEY, false) === true;
+    onlyReviewedCheckbox.addEventListener("change", () => {
+      setValue?.(LOWEST_LISTING_ONLY_REVIEWED_STORAGE_KEY, onlyReviewedCheckbox.checked);
+    });
+    const onlyReviewedOption = document.createElement("label");
+    onlyReviewedOption.style.cssText = "display:flex;align-items:center;gap:.05rem;margin:.08rem 0 0;font-size:.12rem;color:#17233d;cursor:pointer;";
+    onlyReviewedOption.append(onlyReviewedCheckbox, document.createTextNode("只扫描有 Steam 评价的游戏（减少请求）"));
     const actions = document.createElement("div");
     actions.style.cssText = "display:flex;align-items:center;gap:.1rem;margin-top:.16rem;";
     const reset = document.createElement("button");
@@ -489,6 +505,7 @@ export function createSteamPyLowestListingPriceController({
       if (thresholdInput) thresholdInput.value = DEFAULT_THRESHOLD;
       if (maxOutOfPocketInput) maxOutOfPocketInput.value = DEFAULT_MAX_OUT_OF_POCKET;
       if (pageCountInput) pageCountInput.value = DEFAULT_PAGE_COUNT;
+      if (onlyReviewedCheckbox) onlyReviewedCheckbox.checked = false;
       persistInputs();
     });
     const cancel = document.createElement("button");
@@ -502,7 +519,7 @@ export function createSteamPyLowestListingPriceController({
     start.textContent = "开始查询";
     start.addEventListener("click", runScan);
     actions.append(reset, cancel, start);
-    dialog.append(title, fields, hint, actions);
+    dialog.append(title, fields, hint, onlyReviewedOption, actions);
     overlay.append(dialog);
     dialog.addEventListener("keydown", (event) => {
       if (event.key === "Enter") {
@@ -586,6 +603,7 @@ export function createSteamPyLowestListingPriceController({
     thresholdInput = null;
     maxOutOfPocketInput = null;
     pageCountInput = null;
+    onlyReviewedCheckbox = null;
     vm = null;
   }
 

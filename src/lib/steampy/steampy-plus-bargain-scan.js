@@ -7,6 +7,7 @@ import {
   GAME_BLOCK_SELECTOR,
   gameIdOf,
   gameNameOf,
+  hasSteamReviews,
   normalizeSteamPyRegion,
   parseThreshold,
   renderScanMarker,
@@ -33,6 +34,7 @@ const SPEED_PRESETS = Object.freeze({
 });
 const RATE_LIMIT_PATTERN = /频繁|限流|请求过快|too many|429/i;
 const BARGAIN_SCAN_USE_FILTER_KEY = "steamPyPlusBargainUseFilter";
+const BARGAIN_SCAN_ONLY_REVIEWED_STORAGE_KEY = "steamPyPlusBargainOnlyReviewed";
 const DEFAULT_MIN_NORMAL_PRICE = 0.6;
 const DEFAULT_ABS_LOW_PRICE = 0.1;
 const DEFAULT_DISCOUNT_RATIO = 20;
@@ -122,6 +124,7 @@ export function createSteamPyBargainScanController({
   let ratioInput = null;
   let amountCapInput = null;
   let pageCountInput = null;
+  let onlyReviewedCheckbox = null;
   let useFilterCheckbox = null;
   let speedSelect = null;
   let scanPanel = null;
@@ -343,12 +346,14 @@ export function createSteamPyBargainScanController({
     const speedPreset = SPEED_PRESETS[activeSpeed] || SPEED_PRESETS.normal;
     const games = [];
     const seenGameIds = new Set();
+    const onlyReviewed = getValue?.(BARGAIN_SCAN_ONLY_REVIEWED_STORAGE_KEY, false) === true;
     const appendGame = (game, cardIndex) => {
       const gameId = gameIdOf(game);
       if (gameId !== null && gameId !== undefined && gameId !== "") {
         if (seenGameIds.has(gameId)) return;
         seenGameIds.add(gameId);
       }
+      if (onlyReviewed && !hasSteamReviews(game)) return;
       games.push({ game, cardIndex });
     };
     if (useFilter && typeof shouldShow === "function") {
@@ -533,6 +538,17 @@ export function createSteamPyBargainScanController({
     useFilterCheckbox.title = "跨页扫描时遵循当前 DLC/价格/已拥有过滤，减少无效请求（默认开启）";
     useFilterCheckbox.style.cssText = "margin:0;cursor:pointer;";
     filterOption.append(useFilterCheckbox, document.createTextNode("遵循当前 DLC/价格筛选（减少请求）"));
+    onlyReviewedCheckbox = document.createElement("input");
+    onlyReviewedCheckbox.type = "checkbox";
+    onlyReviewedCheckbox.title = "跳过没有 Steam 评价的游戏，减少请求数";
+    onlyReviewedCheckbox.style.cssText = "margin:0;cursor:pointer;";
+    onlyReviewedCheckbox.checked = getValue?.(BARGAIN_SCAN_ONLY_REVIEWED_STORAGE_KEY, false) === true;
+    onlyReviewedCheckbox.addEventListener("change", () => {
+      setValue?.(BARGAIN_SCAN_ONLY_REVIEWED_STORAGE_KEY, onlyReviewedCheckbox.checked);
+    });
+    const onlyReviewedOption = document.createElement("label");
+    onlyReviewedOption.style.cssText = "display:flex;align-items:center;gap:.05rem;margin:.08rem 0 0;font-size:.12rem;color:#17233d;cursor:pointer;";
+    onlyReviewedOption.append(onlyReviewedCheckbox, document.createTextNode("只扫描有 Steam 评价的游戏（减少请求）"));
     const actions = document.createElement("div");
     actions.style.cssText = "display:flex;align-items:center;gap:.1rem;margin-top:.16rem;";
     const reset = document.createElement("button");
@@ -548,6 +564,7 @@ export function createSteamPyBargainScanController({
       if (amountCapInput) amountCapInput.value = "";
       if (pageCountInput) pageCountInput.value = "1";
       if (useFilterCheckbox) useFilterCheckbox.checked = true;
+      if (onlyReviewedCheckbox) onlyReviewedCheckbox.checked = false;
       if (speedSelect) speedSelect.value = "normal";
       persistInputs();
     });
@@ -562,7 +579,7 @@ export function createSteamPyBargainScanController({
     start.textContent = "开始扫描";
     start.addEventListener("click", runScan);
     actions.append(reset, cancel, start);
-    dialog.append(title, fields, hint, filterOption, actions);
+    dialog.append(title, fields, hint, filterOption, onlyReviewedOption, actions);
     overlay.append(dialog);
     dialog.addEventListener("keydown", (event) => {
       if (event.key === "Enter") {
@@ -649,6 +666,7 @@ export function createSteamPyBargainScanController({
     ratioInput = null;
     amountCapInput = null;
     pageCountInput = null;
+    onlyReviewedCheckbox = null;
     vm = null;
   }
 
