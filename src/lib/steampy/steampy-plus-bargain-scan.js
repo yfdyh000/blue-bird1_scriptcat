@@ -231,10 +231,13 @@ export function createSteamPyBargainScanController({
     row.dataset.sortStatus = result.hit ? (result.scarce ? 0 : 1) : 2;
     row.style.display = "none";
     const name = document.createElement("td");
-    name.style.cssText = "display:flex;align-items:flex-start;padding:.06rem .1rem;border:1px solid #e8eaec;";
+    name.style.cssText = "padding:.06rem .1rem;border:1px solid #e8eaec;vertical-align:top;";
+    const nameInner = document.createElement("div");
+    nameInner.style.cssText = "display:flex;align-items:flex-start;height:100%;";
+    name.append(nameInner);
     const isDlc = game?.steamApp?.type === "dlc";
     const displayName = isDlc ? `${gameNameOf(game)}（DLC）` : gameNameOf(game);
-    appendGameLinks(name, game, region, { displayName });
+    appendGameLinks(nameInner, game, region, { displayName });
     const totalReviews = Number(game?.steamApp?.totalReviews);
     const ratingInfo = steamRatingLabel(game?.rating, game?.steamApp?.reviewScoreDesc);
     const rating = document.createElement("td");

@@ -3,7 +3,7 @@
 // @name:zh-CN      SteamPy Plus
 // @name:en         SteamPy Plus
 // @namespace       https://github.com/blue-bird1/scriptcat/steampy-lowest-listing-price
-// @version         1.1.0.202612040353
+// @version         1.1.0.202612040357
 // @description     增强购买Steampy密钥的体验：价格筛选、满减可用挂单查看、低价挂单扫描、游戏清单管理，支持鼠标中键打开Steam页面。
 // @description:en  Enhance Steampy key purchasing: price filters, coupon-eligible listings, bargain listing scan, game list management, and middle-click to open Steam pages.
 // @match           https://steampy.com/*
@@ -963,10 +963,13 @@
       row.dataset.sortStatus = result.hit ? result.scarce ? 0 : 1 : 2;
       row.style.display = "none";
       const name = document.createElement("td");
-      name.style.cssText = "display:flex;align-items:flex-start;padding:.06rem .1rem;border:1px solid #e8eaec;";
+      name.style.cssText = "padding:.06rem .1rem;border:1px solid #e8eaec;vertical-align:top;";
+      const nameInner = document.createElement("div");
+      nameInner.style.cssText = "display:flex;align-items:flex-start;height:100%;";
+      name.append(nameInner);
       const isDlc = game?.steamApp?.type === "dlc";
       const displayName = isDlc ? `${gameNameOf(game)}（DLC）` : gameNameOf(game);
-      appendGameLinks(name, game, region, { displayName });
+      appendGameLinks(nameInner, game, region, { displayName });
       const totalReviews = Number(game?.steamApp?.totalReviews);
       const ratingInfo = steamRatingLabel(game?.rating, game?.steamApp?.reviewScoreDesc);
       const rating = document.createElement("td");
@@ -1836,8 +1839,11 @@
       row.dataset.sortPrice = result.ok ? Number(result.price) || 0 : Number(result.lowestPrice) || 0;
       row.dataset.sortStatus = qualify ? 0 : 1;
       const name = document.createElement("td");
-      name.style.cssText = "display:flex;align-items:flex-start;height:100%;padding:.06rem .1rem;border:1px solid #e8eaec;";
-      appendGameLinks(name, game, region);
+      name.style.cssText = "padding:.06rem .1rem;border:1px solid #e8eaec;vertical-align:top;";
+      const nameInner = document.createElement("div");
+      nameInner.style.cssText = "display:flex;align-items:flex-start;height:100%;";
+      name.append(nameInner);
+      appendGameLinks(nameInner, game, region);
       const totalReviews = Number(game?.steamApp?.totalReviews);
       const ratingInfo = steamRatingLabel(game?.rating, game?.steamApp?.reviewScoreDesc);
       const rating = document.createElement("td");

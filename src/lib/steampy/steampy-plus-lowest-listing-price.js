@@ -203,8 +203,11 @@ export function createSteamPyLowestListingPriceController({
     row.dataset.sortPrice = result.ok ? Number(result.price) || 0 : (Number(result.lowestPrice) || 0);
     row.dataset.sortStatus = qualify ? 0 : 1;
     const name = document.createElement("td");
-    name.style.cssText = "display:flex;align-items:flex-start;height:100%;padding:.06rem .1rem;border:1px solid #e8eaec;";
-    appendGameLinks(name, game, region);
+    name.style.cssText = "padding:.06rem .1rem;border:1px solid #e8eaec;vertical-align:top;";
+    const nameInner = document.createElement("div");
+    nameInner.style.cssText = "display:flex;align-items:flex-start;height:100%;";
+    name.append(nameInner);
+    appendGameLinks(nameInner, game, region);
     const totalReviews = Number(game?.steamApp?.totalReviews);
     const ratingInfo = steamRatingLabel(game?.rating, game?.steamApp?.reviewScoreDesc);
     const rating = document.createElement("td");
