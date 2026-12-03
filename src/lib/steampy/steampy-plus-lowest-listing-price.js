@@ -189,9 +189,10 @@ export function createSteamPyLowestListingPriceController({
   function renderRow(index, game, result, region) {
     const tbody = scanPanel?.getTbody();
     if (!tbody) return;
-    let row = tbody.children[index];
+    let row = tbody.querySelector(`tr[data-game-index="${index}"]`);
     if (!row) {
       row = document.createElement("tr");
+      row.dataset.gameIndex = String(index);
       tbody.append(row);
     }
     row.replaceChildren();
@@ -202,7 +203,7 @@ export function createSteamPyLowestListingPriceController({
     row.dataset.sortPrice = result.ok ? Number(result.price) || 0 : (Number(result.lowestPrice) || 0);
     row.dataset.sortStatus = qualify ? 0 : 1;
     const name = document.createElement("td");
-    name.style.cssText = "display:flex;align-items:flex-start;padding:.06rem .1rem;border:1px solid #e8eaec;";
+    name.style.cssText = "display:flex;align-items:flex-start;height:100%;padding:.06rem .1rem;border:1px solid #e8eaec;";
     appendGameLinks(name, game, region);
     const totalReviews = Number(game?.steamApp?.totalReviews);
     const ratingInfo = steamRatingLabel(game?.rating, game?.steamApp?.reviewScoreDesc);
@@ -369,11 +370,6 @@ export function createSteamPyLowestListingPriceController({
     if (!total) return;
     querying = true;
     closeWaiters = [];
-    const tbody = scanPanel?.getTbody();
-    for (let index = 0; index < total; index += 1) {
-      const row = document.createElement("tr");
-      tbody?.append(row);
-    }
     let completed = 0;
     let nextIndex = 0;
 

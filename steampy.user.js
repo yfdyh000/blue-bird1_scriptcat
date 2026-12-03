@@ -3,7 +3,7 @@
 // @name:zh-CN      SteamPy Plus
 // @name:en         SteamPy Plus
 // @namespace       https://github.com/blue-bird1/scriptcat/steampy-lowest-listing-price
-// @version         1.1.0.202612040343
+// @version         1.1.0.202612040353
 // @description     增强购买Steampy密钥的体验：价格筛选、满减可用挂单查看、低价挂单扫描、游戏清单管理，支持鼠标中键打开Steam页面。
 // @description:en  Enhance Steampy key purchasing: price filters, coupon-eligible listings, bargain listing scan, game list management, and middle-click to open Steam pages.
 // @match           https://steampy.com/*
@@ -1822,9 +1822,10 @@
     function renderRow(index, game, result, region) {
       const tbody = scanPanel?.getTbody();
       if (!tbody) return;
-      let row = tbody.children[index];
+      let row = tbody.querySelector(`tr[data-game-index="${index}"]`);
       if (!row) {
         row = document.createElement("tr");
+        row.dataset.gameIndex = String(index);
         tbody.append(row);
       }
       row.replaceChildren();
@@ -1835,7 +1836,7 @@
       row.dataset.sortPrice = result.ok ? Number(result.price) || 0 : Number(result.lowestPrice) || 0;
       row.dataset.sortStatus = qualify ? 0 : 1;
       const name = document.createElement("td");
-      name.style.cssText = "display:flex;align-items:flex-start;padding:.06rem .1rem;border:1px solid #e8eaec;";
+      name.style.cssText = "display:flex;align-items:flex-start;height:100%;padding:.06rem .1rem;border:1px solid #e8eaec;";
       appendGameLinks(name, game, region);
       const totalReviews = Number(game?.steamApp?.totalReviews);
       const ratingInfo = steamRatingLabel(game?.rating, game?.steamApp?.reviewScoreDesc);
@@ -1993,11 +1994,6 @@
       if (!total) return;
       querying = true;
       closeWaiters = [];
-      const tbody = scanPanel?.getTbody();
-      for (let index = 0; index < total; index += 1) {
-        const row = document.createElement("tr");
-        tbody?.append(row);
-      }
       let completed = 0;
       let nextIndex = 0;
       async function worker() {
