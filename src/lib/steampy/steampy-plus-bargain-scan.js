@@ -228,7 +228,7 @@ export function createSteamPyBargainScanController({
     row.dataset.sortStatus = result.hit ? (result.scarce ? 0 : 1) : 2;
     row.style.display = "none";
     const name = document.createElement("td");
-    name.style.cssText = "padding:.06rem .1rem;border:1px solid #e8eaec;vertical-align:middle;";
+    name.style.cssText = "display:flex;align-items:flex-start;padding:.06rem .1rem;border:1px solid #e8eaec;";
     const isDlc = game?.steamApp?.type === "dlc";
     const displayName = isDlc ? `${gameNameOf(game)}（DLC）` : gameNameOf(game);
     appendGameLinks(name, game, region, { displayName });
