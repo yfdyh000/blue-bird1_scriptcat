@@ -24,7 +24,7 @@ export function installSteamPyAjaxHooks({ ajaxHooker, jQuery, onHotGames }) {
             const historicalSalesText = historicalSales === undefined || historicalSales === null || historicalSales === ""
               ? "暂无"
               : String(historicalSales);
-            target.append(`<div data-steam-py-plus-sales class="ht100 mt-50" style="flex-wrap: wrap;"><span class="f20-rem mt-20-rem ml-20-rem">历史销售数量 ${historicalSalesText}</span></div>`);
+            target.append(`<div data-steam-py-plus-sales class="ht100 mt-50" style="flex-wrap: wrap;"><span class="f20-rem mt-20-rem ml-20-rem">在架数量 ${historicalSalesText}</span></div>`);
           }
         } catch (error) {
           console.error("getOne接口数据处理失败：", error);

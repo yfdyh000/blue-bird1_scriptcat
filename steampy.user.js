@@ -3,7 +3,7 @@
 // @name:zh-CN      SteamPy Plus
 // @name:en         SteamPy Plus
 // @namespace       https://github.com/blue-bird1/scriptcat/steampy-lowest-listing-price
-// @version         1.1.0.202612040357
+// @version         1.1.0.202612050034
 // @description     增强购买Steampy密钥的体验：价格筛选、满减可用挂单查看、低价挂单扫描、游戏清单管理，支持鼠标中键打开Steam页面。
 // @description:en  Enhance Steampy key purchasing: price filters, coupon-eligible listings, bargain listing scan, game list management, and middle-click to open Steam pages.
 // @match           https://steampy.com/*
@@ -58,7 +58,7 @@
             if (!target.find("[data-steam-py-plus-sales]").length) {
               const historicalSales = data.result.keySales;
               const historicalSalesText = historicalSales === void 0 || historicalSales === null || historicalSales === "" ? "暂无" : String(historicalSales);
-              target.append(`<div data-steam-py-plus-sales class="ht100 mt-50" style="flex-wrap: wrap;"><span class="f20-rem mt-20-rem ml-20-rem">历史销售数量 ${historicalSalesText}</span></div>`);
+              target.append(`<div data-steam-py-plus-sales class="ht100 mt-50" style="flex-wrap: wrap;"><span class="f20-rem mt-20-rem ml-20-rem">在架数量 ${historicalSalesText}</span></div>`);
             }
           } catch (error) {
             console.error("getOne接口数据处理失败：", error);
