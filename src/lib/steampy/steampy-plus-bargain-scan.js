@@ -47,6 +47,7 @@ const SORT_OPTIONS = [
   { value: "keySales:asc", label: "在架数量 少→多" },
   { value: "keySales:desc", label: "在架数量 多→少" },
   { value: "keyDiscount:desc", label: "折扣 大→小" },
+  { value: "createTime:desc", label: "上架时间 新→旧" },
 ];
 const DEFAULT_MIN_NORMAL_PRICE = 0.6;
 const DEFAULT_ABS_LOW_PRICE = 0.1;

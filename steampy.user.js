@@ -799,7 +799,8 @@
     { value: "keyAveAmt:asc", label: "均价 低→高" },
     { value: "keySales:asc", label: "在架数量 少→多" },
     { value: "keySales:desc", label: "在架数量 多→少" },
-    { value: "keyDiscount:desc", label: "折扣 大→小" }
+    { value: "keyDiscount:desc", label: "折扣 大→小" },
+    { value: "createTime:desc", label: "上架时间 新→旧" }
   ];
   var DEFAULT_MIN_NORMAL_PRICE = 0.6;
   var DEFAULT_ABS_LOW_PRICE = 0.1;
@@ -1760,7 +1761,8 @@
     { value: "keyAveAmt:asc", label: "均价 低→高" },
     { value: "keySales:asc", label: "在架数量 少→多" },
     { value: "keySales:desc", label: "在架数量 多→少" },
-    { value: "keyDiscount:desc", label: "折扣 大→小" }
+    { value: "keyDiscount:desc", label: "折扣 大→小" },
+    { value: "createTime:desc", label: "上架时间 新→旧" }
   ];
   var LOWEST_LISTING_PANEL_ID = "steamPyPlusLowestListingPricePanel";
   var LOWEST_LISTING_MARKER_ATTR = "data-steam-py-plus-lowest-price";
