@@ -775,6 +775,7 @@
   var BARGAIN_SCAN_RATIO_INPUT_ID = "steamPyPlusBargainDiscountRatio";
   var BARGAIN_SCAN_AMOUNT_CAP_INPUT_ID = "steamPyPlusBargainAmountCap";
   var BARGAIN_SCAN_PAGE_COUNT_INPUT_ID = "steamPyPlusBargainPageCount";
+  var BARGAIN_SCAN_START_PAGE_INPUT_ID = "steamPyPlusBargainStartPage";
   var BARGAIN_SCAN_PANEL_ID = "steamPyPlusBargainScanPanel";
   var BARGAIN_SCAN_MARKER_ATTR = "data-steam-py-plus-bargain";
   var BARGAIN_SCAN_HIT_ONLY_STORAGE_KEY = "steamPyPlusBargainHitOnly";
@@ -789,6 +790,17 @@
   var RATE_LIMIT_PATTERN = /频繁|限流|请求过快|too many|429/i;
   var BARGAIN_SCAN_USE_FILTER_KEY = "steamPyPlusBargainUseFilter";
   var BARGAIN_SCAN_ONLY_REVIEWED_STORAGE_KEY = "steamPyPlusBargainOnlyReviewed";
+  var BARGAIN_SCAN_SORT_STORAGE_KEY = "steamPyPlusBargainSort";
+  var BARGAIN_SCAN_SORT_INPUT_ID = "steamPyPlusBargainSort";
+  var SORT_OPTIONS = [
+    { value: "", label: "页面排序" },
+    { value: "keyPrice:asc", label: "参考价 低→高" },
+    { value: "keyTxAmt:asc", label: "成交价 低→高" },
+    { value: "keyAveAmt:asc", label: "均价 低→高" },
+    { value: "keySales:asc", label: "在架数量 少→多" },
+    { value: "keySales:desc", label: "在架数量 多→少" },
+    { value: "keyDiscount:desc", label: "折扣 大→小" }
+  ];
   var DEFAULT_MIN_NORMAL_PRICE = 0.6;
   var DEFAULT_ABS_LOW_PRICE = 0.1;
   var DEFAULT_DISCOUNT_RATIO = 20;
@@ -867,8 +879,10 @@
     let ratioInput = null;
     let amountCapInput = null;
     let pageCountInput = null;
+    let startPageInput = null;
     let onlyReviewedCheckbox = null;
     let useFilterCheckbox = null;
+    let sortSelect = null;
     let speedSelect = null;
     let scanPanel = null;
     let querying = false;
@@ -1066,13 +1080,30 @@
       queryAbortController = new AbortController();
       const signal = queryAbortController.signal;
       rateLimited = false;
-      const firstPageGames = gameList();
-      const firstPageCount = firstPageGames.length;
       const pageCount = Math.max(1, Math.floor(parseThreshold(pageCountInput?.value) ?? 1));
       activePageCount = pageCount;
-      activeBasePageNumber = Number(vm?.searchForm?.pageNumber) || 1;
-      activeLastCheckedPage = activeBasePageNumber;
+      const currentPageNumber = Number(vm?.searchForm?.pageNumber) || 1;
+      const startPage = Math.max(1, Math.floor(parseThreshold(startPageInput?.value) ?? 1));
+      const selectedSort = sortSelect?.value || "";
+      const sortParts = selectedSort ? selectedSort.split(":") : [];
+      const sortField = sortParts[0] || "";
+      const sortOrder = sortParts[1] || "asc";
+      const useSort = Boolean(sortField);
+      const basePage = useSort ? startPage : currentPageNumber;
+      activeBasePageNumber = basePage;
+      activeLastCheckedPage = basePage;
       activeRequestCount = 0;
+      const searchForm = vm?.searchForm || {};
+      const pageSize = Number(searchForm.pageSize) || 30;
+      let firstPageGames;
+      if (useSort) {
+        activeRequestCount += 1;
+        const response = await client.fetchSteamGameKeyHot({ ...searchForm, sort: sortField, order: sortOrder, pageNumber: basePage, pageSize }, { signal });
+        firstPageGames = response?.content ?? response?.result?.content ?? [];
+      } else {
+        firstPageGames = gameList();
+      }
+      const firstPageCount = firstPageGames.length;
       renderProgress(0, firstPageCount);
       const useFilter = useFilterCheckbox?.checked !== false;
       const activeSpeed = speedSelect?.value || getValue?.(BARGAIN_SCAN_SPEED_KEY, "normal") || "normal";
@@ -1097,12 +1128,10 @@
         firstPageGames.forEach((game, index) => appendGame(game, index));
       }
       if (pageCount > 1 && client?.fetchSteamGameKeyHot) {
-        const searchForm = vm?.searchForm || {};
-        const pageSize = Number(searchForm.pageSize) || firstPageCount || 30;
-        for (let pageNumber = activeBasePageNumber + 1; pageNumber <= activeBasePageNumber + pageCount - 1; pageNumber += 1) {
+        for (let pageNumber = basePage + 1; pageNumber <= basePage + pageCount - 1; pageNumber += 1) {
           try {
             activeRequestCount += 1;
-            const pageResponse = await client.fetchSteamGameKeyHot({ ...searchForm, pageNumber, pageSize }, { signal });
+            const pageResponse = await client.fetchSteamGameKeyHot(useSort ? { ...searchForm, sort: sortField, order: sortOrder, pageNumber, pageSize } : { ...searchForm, pageNumber, pageSize }, { signal });
             activeLastCheckedPage = pageNumber;
             const pageGames = pageResponse?.content ?? pageResponse?.result?.content ?? [];
             if (!Array.isArray(pageGames) || pageGames.length === 0) break;
@@ -1182,8 +1211,10 @@
       setValue?.("steamPyPlusBargainDiscountRatio", ratioInput?.value ?? "");
       setValue?.("steamPyPlusBargainAmountCap", amountCapInput?.value ?? "");
       setValue?.("steamPyPlusBargainPageCount", pageCountInput?.value ?? "");
+      setValue?.("steamPyPlusBargainStartPage", startPageInput?.value ?? "");
       setValue?.(BARGAIN_SCAN_USE_FILTER_KEY, useFilterCheckbox?.checked ? "1" : "0");
       setValue?.(BARGAIN_SCAN_SPEED_KEY, speedSelect?.value || "normal");
+      setValue?.(BARGAIN_SCAN_SORT_STORAGE_KEY, sortSelect?.value ?? "");
     }
     function restoreInputs() {
       const minNormal = getValue?.("steamPyPlusBargainMinNormalPrice", String(DEFAULT_MIN_NORMAL_PRICE));
@@ -1191,13 +1222,17 @@
       const ratio = getValue?.("steamPyPlusBargainDiscountRatio", String(DEFAULT_DISCOUNT_RATIO));
       const amountCap = getValue?.("steamPyPlusBargainAmountCap", "");
       const pageCount = getValue?.("steamPyPlusBargainPageCount", "1");
+      const startPage = getValue?.("steamPyPlusBargainStartPage", "");
+      const sort = getValue?.(BARGAIN_SCAN_SORT_STORAGE_KEY, "");
       if (minNormalInput) minNormalInput.value = String(minNormal ?? "");
       if (absLowInput) absLowInput.value = String(absLow ?? "");
       if (ratioInput) ratioInput.value = String(ratio ?? "");
       if (amountCapInput) amountCapInput.value = String(amountCap ?? "");
       if (pageCountInput) pageCountInput.value = String(pageCount ?? "");
+      if (startPageInput) startPageInput.value = String(startPage ?? "");
       if (useFilterCheckbox) useFilterCheckbox.checked = getValue?.(BARGAIN_SCAN_USE_FILTER_KEY, "1") !== "0";
       if (speedSelect) speedSelect.value = getValue?.(BARGAIN_SCAN_SPEED_KEY, "normal") || "normal";
+      if (sortSelect) sortSelect.value = sort || "";
     }
     function createConfigInput(id, type, placeholder, title, style) {
       const input = document.createElement("input");
@@ -1233,6 +1268,7 @@
       ratioInput = createConfigInput(BARGAIN_SCAN_RATIO_INPUT_ID, "number", "20", "当前最低挂单价不高于历史均价的该百分比即命中（默认 20%）", inputStyle);
       amountCapInput = createConfigInput(BARGAIN_SCAN_AMOUNT_CAP_INPUT_ID, "number", "留空", "当前最低挂单价不高于该金额即命中（可留空）", inputStyle);
       pageCountInput = createConfigInput(BARGAIN_SCAN_PAGE_COUNT_INPUT_ID, "number", "1", "扫描的游戏页数，留空为 1（仅当前页）", inputStyle);
+      startPageInput = createConfigInput(BARGAIN_SCAN_START_PAGE_INPUT_ID, "number", "1", "起始页号，留空为 1；选择非“页面排序”时从该页开始请求", inputStyle);
       speedSelect = document.createElement("select");
       speedSelect.id = BARGAIN_SCAN_SPEED_INPUT_ID;
       speedSelect.title = "请求间隔档位：快速较快但有风控风险，标准兼顾速度与安全，保守最安全";
@@ -1243,13 +1279,25 @@
         option.textContent = `${preset.label}（${preset.min}-${preset.max}ms）`;
         speedSelect.append(option);
       });
+      sortSelect = document.createElement("select");
+      sortSelect.id = BARGAIN_SCAN_SORT_INPUT_ID;
+      sortSelect.title = "按该字段重新请求游戏列表（选择非“页面排序”时从起始页号开始请求）";
+      sortSelect.style.cssText = inputStyle;
+      SORT_OPTIONS.forEach((opt) => {
+        const option = document.createElement("option");
+        option.value = opt.value;
+        option.textContent = opt.label;
+        sortSelect.append(option);
+      });
       fields.append(
         makeField("平时价下限（元）", minNormalInput),
         makeField("绝对低价（元）", absLowInput),
         makeField("折扣比率（%）", ratioInput),
         makeField("额度上限（元，可空）", amountCapInput),
+        makeField("起始页号", startPageInput),
         makeField("扫描页数", pageCountInput),
-        makeField("请求速度", speedSelect)
+        makeField("请求速度", speedSelect),
+        makeField("排序方式", sortSelect)
       );
       const hint = document.createElement("p");
       hint.style.cssText = "margin:.1rem 0 0;font-size:.12rem;color:#999;";
@@ -1286,9 +1334,11 @@
         if (ratioInput) ratioInput.value = String(DEFAULT_DISCOUNT_RATIO);
         if (amountCapInput) amountCapInput.value = "";
         if (pageCountInput) pageCountInput.value = "1";
+        if (startPageInput) startPageInput.value = "";
         if (useFilterCheckbox) useFilterCheckbox.checked = true;
         if (onlyReviewedCheckbox) onlyReviewedCheckbox.checked = false;
         if (speedSelect) speedSelect.value = "normal";
+        if (sortSelect) sortSelect.value = "";
         persistInputs();
       });
       const cancel = document.createElement("button");
@@ -1384,6 +1434,7 @@
       ratioInput = null;
       amountCapInput = null;
       pageCountInput = null;
+      startPageInput = null;
       onlyReviewedCheckbox = null;
       vm = null;
     }
@@ -1690,14 +1741,27 @@
   var LOWEST_LISTING_THRESHOLD_INPUT_ID = "steamPyPlusLowestListingPriceThreshold";
   var LOWEST_LISTING_MAX_OUT_OF_POCKET_INPUT_ID = "steamPyPlusLowestListingPriceMaxOutOfPocket";
   var LOWEST_LISTING_PAGE_COUNT_INPUT_ID = "steamPyPlusLowestListingPageCount";
+  var LOWEST_LISTING_START_PAGE_INPUT_ID = "steamPyPlusLowestListingStartPage";
   var LOWEST_LISTING_THRESHOLD_STORAGE_KEY = "steamPyPlusLowestListingThreshold";
   var LOWEST_LISTING_MAX_OUT_OF_POCKET_STORAGE_KEY = "steamPyPlusLowestListingMaxOutOfPocket";
   var LOWEST_LISTING_QUALIFY_ONLY_STORAGE_KEY = "steamPyPlusLowestListingQualifyOnly";
   var LOWEST_LISTING_PAGE_COUNT_STORAGE_KEY = "steamPyPlusLowestListingPageCount";
+  var LOWEST_LISTING_START_PAGE_STORAGE_KEY = "steamPyPlusLowestListingStartPage";
   var LOWEST_LISTING_ONLY_REVIEWED_STORAGE_KEY = "steamPyPlusLowestListingOnlyReviewed";
   var LOWEST_LISTING_FILTER_EXTRA_PAGES_STORAGE_KEY = "steamPyPlusLowestListingFilterExtraPages";
   var LOWEST_LISTING_FILTER_EXTRA_PAGES_MENU_ID = "steam-py-plus-lowest-filter-extra-pages";
   var DEFAULT_FILTER_EXTRA_PAGES = true;
+  var LOWEST_LISTING_SORT_STORAGE_KEY = "steamPyPlusLowestListingSort";
+  var LOWEST_LISTING_SORT_INPUT_ID = "steamPyPlusLowestListingSort";
+  var SORT_OPTIONS2 = [
+    { value: "", label: "页面排序" },
+    { value: "keyPrice:asc", label: "参考价 低→高" },
+    { value: "keyTxAmt:asc", label: "成交价 低→高" },
+    { value: "keyAveAmt:asc", label: "均价 低→高" },
+    { value: "keySales:asc", label: "在架数量 少→多" },
+    { value: "keySales:desc", label: "在架数量 多→少" },
+    { value: "keyDiscount:desc", label: "折扣 大→小" }
+  ];
   var LOWEST_LISTING_PANEL_ID = "steamPyPlusLowestListingPricePanel";
   var LOWEST_LISTING_MARKER_ATTR = "data-steam-py-plus-lowest-price";
   var GAME_BLOCK_SELECTOR2 = ".gameblock";
@@ -1740,7 +1804,9 @@
     let thresholdInput = null;
     let maxOutOfPocketInput = null;
     let pageCountInput = null;
+    let startPageInput = null;
     let onlyReviewedCheckbox = null;
+    let sortSelect = null;
     let configPanel = null;
     let scanPanel = null;
     let querying = false;
@@ -1959,11 +2025,27 @@
       activePageCount = pageCount;
       activeFilterExtraPages = isFilterExtraPagesEnabled();
       const currentPageNumber = Number(vm?.searchForm?.pageNumber) || 1;
-      activeBasePageNumber = currentPageNumber;
-      activeLastCheckedPage = currentPageNumber;
+      const startPage = Math.max(1, Math.floor(parseThreshold(startPageInput?.value) ?? 1));
+      const selectedSort = sortSelect?.value || "";
+      const sortParts = selectedSort ? selectedSort.split(":") : [];
+      const sortField = sortParts[0] || "";
+      const sortOrder = sortParts[1] || "asc";
+      const useSort = Boolean(sortField);
+      const basePage = useSort ? startPage : currentPageNumber;
+      activeBasePageNumber = basePage;
+      activeLastCheckedPage = basePage;
       activeRequestCount = 0;
       renderProgress(0, 0);
-      const firstPageGames = gameList();
+      const searchForm = vm?.searchForm || {};
+      const pageSize = Number(searchForm.pageSize) || 30;
+      let firstPageGames;
+      if (useSort) {
+        activeRequestCount += 1;
+        const response = await client.fetchSteamGameKeyHot({ ...searchForm, sort: sortField, order: sortOrder, pageNumber: basePage, pageSize }, { signal });
+        firstPageGames = response?.content ?? response?.result?.content ?? [];
+      } else {
+        firstPageGames = gameList();
+      }
       const firstPageCount = firstPageGames.length;
       const games = [];
       const seenGameIds = /* @__PURE__ */ new Set();
@@ -1979,12 +2061,10 @@
       };
       firstPageGames.forEach((game, index) => appendGame(game, index));
       if (pageCount > 1 && client?.fetchSteamGameKeyHot) {
-        const searchForm = vm?.searchForm || {};
-        const pageSize = Number(searchForm.pageSize) || firstPageCount || 30;
-        for (let pageNumber = currentPageNumber + 1; pageNumber <= currentPageNumber + pageCount - 1; pageNumber += 1) {
+        for (let pageNumber = basePage + 1; pageNumber <= basePage + pageCount - 1; pageNumber += 1) {
           try {
             activeRequestCount += 1;
-            const pageResponse = await client.fetchSteamGameKeyHot({ ...searchForm, pageNumber, pageSize }, { signal });
+            const pageResponse = await client.fetchSteamGameKeyHot(useSort ? { ...searchForm, sort: sortField, order: sortOrder, pageNumber, pageSize } : { ...searchForm, pageNumber, pageSize }, { signal });
             activeLastCheckedPage = pageNumber;
             const pageGames = pageResponse?.content ?? pageResponse?.result?.content ?? [];
             if (!Array.isArray(pageGames) || pageGames.length === 0) break;
@@ -1997,7 +2077,7 @@
         }
       }
       const total = games.length;
-      activeTotalRequests = total * EXTRA_PAGES + (pageCount > 1 ? pageCount - 1 : 0);
+      activeTotalRequests = total * EXTRA_PAGES + (pageCount > 1 ? pageCount - 1 : 0) + (useSort ? 1 : 0);
       renderProgress(0, total);
       if (!total) return;
       querying = true;
@@ -2054,14 +2134,20 @@
       setValue?.(LOWEST_LISTING_THRESHOLD_STORAGE_KEY, thresholdInput?.value ?? "");
       setValue?.(LOWEST_LISTING_MAX_OUT_OF_POCKET_STORAGE_KEY, maxOutOfPocketInput?.value ?? "");
       setValue?.(LOWEST_LISTING_PAGE_COUNT_STORAGE_KEY, pageCountInput?.value ?? "");
+      setValue?.(LOWEST_LISTING_START_PAGE_STORAGE_KEY, startPageInput?.value ?? "");
+      setValue?.(LOWEST_LISTING_SORT_STORAGE_KEY, sortSelect?.value ?? "");
     }
     function restoreInputs() {
       const threshold = getValue?.(LOWEST_LISTING_THRESHOLD_STORAGE_KEY, "");
       const maxOutOfPocket = getValue?.(LOWEST_LISTING_MAX_OUT_OF_POCKET_STORAGE_KEY, "");
       const pageCount = getValue?.(LOWEST_LISTING_PAGE_COUNT_STORAGE_KEY, "");
+      const startPage = getValue?.(LOWEST_LISTING_START_PAGE_STORAGE_KEY, "");
+      const sort = getValue?.(LOWEST_LISTING_SORT_STORAGE_KEY, "");
       if (thresholdInput) thresholdInput.value = String(threshold ?? "");
       if (maxOutOfPocketInput) maxOutOfPocketInput.value = String(maxOutOfPocket ?? "");
       if (pageCountInput) pageCountInput.value = String(pageCount ?? "");
+      if (startPageInput) startPageInput.value = String(startPage ?? "");
+      if (sortSelect) sortSelect.value = sort || "";
     }
     function createConfigInput(id, type, placeholder, title, style) {
       const input = document.createElement("input");
@@ -2095,10 +2181,23 @@
       thresholdInput = createConfigInput(LOWEST_LISTING_THRESHOLD_INPUT_ID, "number", "如 20", "挂单价格需达到该金额才能使用满减券", inputStyle);
       maxOutOfPocketInput = createConfigInput(LOWEST_LISTING_MAX_OUT_OF_POCKET_INPUT_ID, "number", "可留空", "用券后自付金额上限（挂单价上限 = 满减门槛 + 自付上限），留空表示不设上限", inputStyle);
       pageCountInput = createConfigInput(LOWEST_LISTING_PAGE_COUNT_INPUT_ID, "number", "1", "查询的游戏页数，留空为 1（仅当前页）；大于 1 时会自动继续查后续页游戏", inputStyle);
+      startPageInput = createConfigInput(LOWEST_LISTING_START_PAGE_INPUT_ID, "number", "1", "起始页号，留空为 1；选择非“页面排序”时从该页开始请求", inputStyle);
+      sortSelect = document.createElement("select");
+      sortSelect.id = LOWEST_LISTING_SORT_INPUT_ID;
+      sortSelect.title = "按该字段重新请求游戏列表（选择非“页面排序”时从起始页号开始请求）";
+      sortSelect.style.cssText = inputStyle;
+      SORT_OPTIONS2.forEach((opt) => {
+        const option = document.createElement("option");
+        option.value = opt.value;
+        option.textContent = opt.label;
+        sortSelect.append(option);
+      });
       fields.append(
         makeField("满减门槛（元）", thresholdInput),
         makeField("自付上限（元，可空）", maxOutOfPocketInput),
-        makeField("查询页数", pageCountInput)
+        makeField("起始页号", startPageInput),
+        makeField("查询页数", pageCountInput),
+        makeField("排序方式", sortSelect)
       );
       const hint = document.createElement("p");
       hint.style.cssText = "margin:.1rem 0 0;font-size:.12rem;color:#999;";
@@ -2126,7 +2225,9 @@
         if (thresholdInput) thresholdInput.value = DEFAULT_THRESHOLD;
         if (maxOutOfPocketInput) maxOutOfPocketInput.value = DEFAULT_MAX_OUT_OF_POCKET;
         if (pageCountInput) pageCountInput.value = DEFAULT_PAGE_COUNT;
+        if (startPageInput) startPageInput.value = "";
         if (onlyReviewedCheckbox) onlyReviewedCheckbox.checked = false;
+        if (sortSelect) sortSelect.value = "";
         persistInputs();
       });
       const cancel = document.createElement("button");
@@ -2219,7 +2320,9 @@
       thresholdInput = null;
       maxOutOfPocketInput = null;
       pageCountInput = null;
+      startPageInput = null;
       onlyReviewedCheckbox = null;
+      sortSelect = null;
       vm = null;
     }
     return { cleanup, clearMarkers, registerMenu, start };
