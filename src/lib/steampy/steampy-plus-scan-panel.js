@@ -89,9 +89,9 @@ export function createScanPanel({
     }
 
     const tableWrap = document.createElement("div");
-    tableWrap.style.cssText = "flex:1;overflow:auto;min-height:0;";
+    tableWrap.style.cssText = "flex:1;overflow:auto;min-height:0;display:flex;flex-direction:column;";
     const table = document.createElement("table");
-    table.style.cssText = "width:100%;border-collapse:collapse;font-size:.13rem;";
+    table.style.cssText = "width:100%;border-collapse:collapse;font-size:.13rem;margin:auto 0;";
     const thead = document.createElement("thead");
     const headRow = document.createElement("tr");
     headRow.style.cssText = "background:#f5f7fa;";
