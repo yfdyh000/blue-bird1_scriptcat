@@ -245,6 +245,8 @@ export function createSteamPyBargainScanController({
     const priceForSort = Number(result.price ?? game?.keyTxAmt ?? game?.keyPrice);
     row.dataset.sortRatio = averageForSort > 0 ? priceForSort / averageForSort : 999;
     row.dataset.sortStatus = result.hit ? (result.scarce ? 0 : 1) : 2;
+    const wantedStatus = gameTracker?.getStatus({ appId: game?.appId, gameId: gameIdOf(game) }) === "wanted";
+    row.dataset.sortWanted = wantedStatus ? 1 : 0;
     row.style.display = "none";
     const name = document.createElement("td");
     name.style.cssText = "padding:.06rem .1rem;border:1px solid #e8eaec;vertical-align:top;";
@@ -262,6 +264,11 @@ export function createSteamPyBargainScanController({
     if (Number.isFinite(totalReviews) && totalReviews > 0) {
       rating.title = `${totalReviews} 篇评测`;
     }
+    const wanted = document.createElement("td");
+    wanted.style.cssText = "padding:.06rem .1rem;border:1px solid #e8eaec;text-align:center;";
+    wanted.textContent = wantedStatus ? "✓" : "";
+    wanted.style.color = wantedStatus ? "#2d8cf0" : "#ccc";
+    wanted.style.fontWeight = "bold";
     const average = document.createElement("td");
     average.style.cssText = "padding:.06rem .1rem;border:1px solid #e8eaec;";
     average.textContent = formatPrice(result.average ?? game?.keyAveAmt);
@@ -288,7 +295,7 @@ export function createSteamPyBargainScanController({
     }
     status.append(statusText);
     appendTrackerActions(status, game, gameTracker);
-    row.append(name, rating, average, price, ratio, status);
+    row.append(name, rating, wanted, average, price, ratio, status);
     row.style.display = "";
     if (sortController.activeSortColumn) sortController.sortTableRows();
   }
@@ -666,12 +673,13 @@ export function createSteamPyBargainScanController({
       title: "捡漏扫描",
       panelId: BARGAIN_SCAN_PANEL_ID,
       columns: [
-        { label: "游戏", key: "name", title: "点击按“游戏”排序（默认升序，再点切换；新增结果自动排序）" },
-        { label: "评价", key: "rating", title: "点击按“评价”排序（默认升序，再点切换；新增结果自动排序）" },
-        { label: "平时价", key: "average", title: "点击按“平时价”排序（默认升序，再点切换；新增结果自动排序）" },
-        { label: "当前价", key: "price", title: "点击按“当前价”排序（默认升序，再点切换；新增结果自动排序）" },
+        { label: "游戏", key: "name", title: "点击按游戏排序（默认升序，再点切换；新增结果自动排序）" },
+        { label: "评价", key: "rating", title: "点击按评价排序（默认升序，再点切换；新增结果自动排序）" },
+        { label: "想要", key: "wanted", title: "点击按想要排序（默认升序，再点切换；新增结果自动排序）" },
+        { label: "平时价", key: "average", title: "点击按平时价排序（默认升序，再点切换；新增结果自动排序）" },
+        { label: "当前价", key: "price", title: "点击按当前价排序（默认升序，再点切换；新增结果自动排序）" },
         { label: "折扣", key: "ratio", title: "点击排序：默认升序（折扣百分比最低在前），再点切换；新增结果自动排序" },
-        { label: "状态", key: "status", title: "点击按“状态”排序（默认升序，再点切换；新增结果自动排序）" },
+        { label: "状态", key: "status", title: "点击按状态排序（默认升序，再点切换；新增结果自动排序）" },
       ],
       checkboxLabel: "仅显示命中",
       checkboxStorageKey: BARGAIN_SCAN_HIT_ONLY_STORAGE_KEY,
