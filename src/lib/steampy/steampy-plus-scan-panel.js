@@ -251,7 +251,9 @@ export function appendGameLinks(td, game, region, { displayName } = {}) {
 export const TRACKER_MARK_LABELS = Object.freeze({ ignored: "忽略", owned: "已有" });
 
 export function hasSteamReviews(game) {
-  return Number(game?.rating) > 0;
+  const desc = String(game?.steamApp?.reviewScoreDesc || "").trim();
+  if (desc && desc !== "无用户评测" && !/^\d+\s*篇用户评测/.test(desc)) return true;
+  return !desc && Number(game?.rating) > 0;
 }
 
 export function steamRatingLabel(rating, reviewScoreDesc) {

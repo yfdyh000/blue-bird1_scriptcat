@@ -3,7 +3,7 @@
 // @name:zh-CN      SteamPy Plus
 // @name:en         SteamPy Plus
 // @namespace       https://github.com/blue-bird1/scriptcat/steampy-lowest-listing-price
-// @version         1.1.0.202612050034
+// @version         1.1.0.202612062048
 // @description     增强购买Steampy密钥的体验：价格筛选、满减可用挂单查看、低价挂单扫描、游戏清单管理，支持鼠标中键打开Steam页面。
 // @description:en  Enhance Steampy key purchasing: price filters, coupon-eligible listings, bargain listing scan, game list management, and middle-click to open Steam pages.
 // @match           https://steampy.com/*
@@ -714,7 +714,9 @@
   }
   var TRACKER_MARK_LABELS = Object.freeze({ ignored: "忽略", owned: "已有" });
   function hasSteamReviews(game) {
-    return Number(game?.rating) > 0;
+    const desc = String(game?.steamApp?.reviewScoreDesc || "").trim();
+    if (desc && desc !== "无用户评测" && !/^\d+\s*篇用户评测/.test(desc)) return true;
+    return !desc && Number(game?.rating) > 0;
   }
   function steamRatingLabel(rating, reviewScoreDesc) {
     const desc = String(reviewScoreDesc || "").trim();
