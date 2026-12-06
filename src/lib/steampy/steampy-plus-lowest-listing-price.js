@@ -218,6 +218,8 @@ export function createSteamPyLowestListingPriceController({
     row.dataset.sortRating = Number(game?.rating) || 0;
     row.dataset.sortPrice = result.ok ? Number(result.price) || 0 : (Number(result.lowestPrice) || 0);
     row.dataset.sortStatus = qualify ? 0 : 1;
+    const wantedStatus = gameTracker?.getStatus({ appId: game?.appId, gameId: gameIdOf(game) }) === "wanted";
+    row.dataset.sortWanted = wantedStatus ? 1 : 0;
     const name = document.createElement("td");
     name.style.cssText = "padding:.06rem .1rem;border:1px solid #e8eaec;vertical-align:top;";
     const nameInner = document.createElement("div");
@@ -232,6 +234,11 @@ export function createSteamPyLowestListingPriceController({
     if (Number.isFinite(totalReviews) && totalReviews > 0) {
       rating.title = `${totalReviews} 篇评测`;
     }
+    const wanted = document.createElement("td");
+    wanted.style.cssText = "padding:.06rem .1rem;border:1px solid #e8eaec;text-align:center;";
+    wanted.textContent = wantedStatus ? "✓" : "";
+    wanted.style.color = wantedStatus ? "#2d8cf0" : "#ccc";
+    wanted.style.fontWeight = "bold";
     const price = document.createElement("td");
     price.style.cssText = "padding:.06rem .1rem;border:1px solid #e8eaec;font-weight:bold;";
     const status = document.createElement("td");
@@ -262,7 +269,7 @@ export function createSteamPyLowestListingPriceController({
       status.style.color = "#f59e0b";
     }
     appendTrackerActions(status, game, gameTracker);
-    row.append(name, rating, price, status);
+    row.append(name, rating, wanted, price, status);
     row.style.display = "";
     scanPanel?.applyFilter();
     if (sortController.activeSortColumn) sortController.sortTableRows();
@@ -602,10 +609,11 @@ export function createSteamPyLowestListingPriceController({
       title: "满减可用挂单",
       panelId: LOWEST_LISTING_PANEL_ID,
       columns: [
-        { label: "游戏", key: "name", title: "点击按“游戏”排序（默认升序，再点切换；新增结果自动排序）" },
-        { label: "评价", key: "rating", title: "点击按“评价”排序（默认升序，再点切换；新增结果自动排序）" },
-        { label: "可用挂单价", key: "price", title: "点击按“可用挂单价”排序（默认升序，再点切换；新增结果自动排序）" },
-        { label: "状态", key: "status", title: "点击按“状态”排序（默认升序，再点切换；新增结果自动排序）" },
+        { label: "游戏", key: "name", title: "点击按游戏排序（默认升序，再点切换；新增结果自动排序）" },
+        { label: "评价", key: "rating", title: "点击按评价排序（默认升序，再点切换；新增结果自动排序）" },
+        { label: "想要", key: "wanted", title: "点击按想要排序（默认升序，再点切换；新增结果自动排序）" },
+        { label: "可用挂单价", key: "price", title: "点击按可用挂单价排序（默认升序，再点切换；新增结果自动排序）" },
+        { label: "状态", key: "status", title: "点击按状态排序（默认升序，再点切换；新增结果自动排序）" },
       ],
       checkboxLabel: "仅显示可用",
       checkboxStorageKey: LOWEST_LISTING_QUALIFY_ONLY_STORAGE_KEY,

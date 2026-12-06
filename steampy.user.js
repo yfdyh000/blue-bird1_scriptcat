@@ -568,9 +568,9 @@
         progressRow.append(progressElement);
       }
       const tableWrap = document.createElement("div");
-      tableWrap.style.cssText = "flex:1;overflow:auto;min-height:0;";
+      tableWrap.style.cssText = "flex:1;overflow:auto;min-height:0;display:flex;flex-direction:column;";
       const table = document.createElement("table");
-      table.style.cssText = "width:100%;border-collapse:collapse;font-size:.13rem;";
+      table.style.cssText = "width:100%;border-collapse:collapse;font-size:.13rem;margin:auto 0;";
       const thead = document.createElement("thead");
       const headRow = document.createElement("tr");
       headRow.style.cssText = "background:#f5f7fa;";
@@ -712,7 +712,7 @@
       td.append(steamLink);
     }
   }
-  var TRACKER_MARK_LABELS = Object.freeze({ ignored: "忽略", owned: "已有" });
+  var TRACKER_MARK_LABELS = Object.freeze({ wanted: "想要", ignored: "忽略", owned: "已有" });
   function hasSteamReviews(game) {
     const desc = String(game?.steamApp?.reviewScoreDesc || "").trim();
     if (desc && desc !== "无用户评测" && !/^\d+\s*篇用户评测/.test(desc)) return true;
@@ -745,11 +745,11 @@
     if (!gameTracker) return;
     const gameInfo = { appId: game?.appId, gameId: gameIdOf(game), name: gameNameOf(game) };
     const actionRow = document.createElement("div");
-    actionRow.style.cssText = "margin-top:2px;display:flex;gap:2px;";
+    actionRow.style.cssText = "margin-top:2px;display:flex;gap:2px;flex-wrap:wrap;";
     const renderActions = () => {
       actionRow.replaceChildren();
       const current = gameTracker.getStatus(gameInfo);
-      ["ignored", "owned"].forEach((candidate) => {
+      ["wanted", "ignored", "owned"].forEach((candidate) => {
         const active = candidate === current;
         const button = document.createElement("button");
         button.type = "button";
@@ -1908,6 +1908,8 @@
       row.dataset.sortRating = Number(game?.rating) || 0;
       row.dataset.sortPrice = result.ok ? Number(result.price) || 0 : Number(result.lowestPrice) || 0;
       row.dataset.sortStatus = qualify ? 0 : 1;
+      const wantedStatus = gameTracker?.getStatus({ appId: game?.appId, gameId: gameIdOf(game) }) === "wanted";
+      row.dataset.sortWanted = wantedStatus ? 1 : 0;
       const name = document.createElement("td");
       name.style.cssText = "padding:.06rem .1rem;border:1px solid #e8eaec;vertical-align:top;";
       const nameInner = document.createElement("div");
@@ -1922,6 +1924,11 @@
       if (Number.isFinite(totalReviews) && totalReviews > 0) {
         rating.title = `${totalReviews} 篇评测`;
       }
+      const wanted = document.createElement("td");
+      wanted.style.cssText = "padding:.06rem .1rem;border:1px solid #e8eaec;text-align:center;";
+      wanted.textContent = wantedStatus ? "✓" : "";
+      wanted.style.color = wantedStatus ? "#2d8cf0" : "#ccc";
+      wanted.style.fontWeight = "bold";
       const price = document.createElement("td");
       price.style.cssText = "padding:.06rem .1rem;border:1px solid #e8eaec;font-weight:bold;";
       const status = document.createElement("td");
@@ -1948,7 +1955,7 @@
         status.style.color = "#f59e0b";
       }
       appendTrackerActions(status, game, gameTracker);
-      row.append(name, rating, price, status);
+      row.append(name, rating, wanted, price, status);
       row.style.display = "";
       scanPanel?.applyFilter();
       if (sortController.activeSortColumn) sortController.sortTableRows();
@@ -2272,10 +2279,11 @@
         title: "满减可用挂单",
         panelId: LOWEST_LISTING_PANEL_ID,
         columns: [
-          { label: "游戏", key: "name", title: "点击按“游戏”排序（默认升序，再点切换；新增结果自动排序）" },
-          { label: "评价", key: "rating", title: "点击按“评价”排序（默认升序，再点切换；新增结果自动排序）" },
-          { label: "可用挂单价", key: "price", title: "点击按“可用挂单价”排序（默认升序，再点切换；新增结果自动排序）" },
-          { label: "状态", key: "status", title: "点击按“状态”排序（默认升序，再点切换；新增结果自动排序）" }
+          { label: "游戏", key: "name", title: "点击按游戏排序（默认升序，再点切换；新增结果自动排序）" },
+          { label: "评价", key: "rating", title: "点击按评价排序（默认升序，再点切换；新增结果自动排序）" },
+          { label: "想要", key: "wanted", title: "点击按想要排序（默认升序，再点切换；新增结果自动排序）" },
+          { label: "可用挂单价", key: "price", title: "点击按可用挂单价排序（默认升序，再点切换；新增结果自动排序）" },
+          { label: "状态", key: "status", title: "点击按状态排序（默认升序，再点切换；新增结果自动排序）" }
         ],
         checkboxLabel: "仅显示可用",
         checkboxStorageKey: LOWEST_LISTING_QUALIFY_ONLY_STORAGE_KEY,

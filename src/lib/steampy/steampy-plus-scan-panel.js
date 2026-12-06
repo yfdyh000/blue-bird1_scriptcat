@@ -248,7 +248,7 @@ export function appendGameLinks(td, game, region, { displayName } = {}) {
   }
 }
 
-export const TRACKER_MARK_LABELS = Object.freeze({ ignored: "忽略", owned: "已有" });
+export const TRACKER_MARK_LABELS = Object.freeze({ wanted: "想要", ignored: "忽略", owned: "已有" });
 
 export function hasSteamReviews(game) {
   const desc = String(game?.steamApp?.reviewScoreDesc || "").trim();
@@ -284,11 +284,11 @@ export function appendTrackerActions(statusCell, game, gameTracker) {
   if (!gameTracker) return;
   const gameInfo = { appId: game?.appId, gameId: gameIdOf(game), name: gameNameOf(game) };
   const actionRow = document.createElement("div");
-  actionRow.style.cssText = "margin-top:2px;display:flex;gap:2px;";
+  actionRow.style.cssText = "margin-top:2px;display:flex;gap:2px;flex-wrap:wrap;";
   const renderActions = () => {
     actionRow.replaceChildren();
     const current = gameTracker.getStatus(gameInfo);
-    ["ignored", "owned"].forEach((candidate) => {
+    ["wanted", "ignored", "owned"].forEach((candidate) => {
       const active = candidate === current;
       const button = document.createElement("button");
       button.type = "button";
