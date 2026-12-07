@@ -90,6 +90,7 @@
     ["lowVs", "highVs", "decRange"],
     ["kd", null, "int"],
     ["genre", null, "str"],
+    ["cnKeySales", null, "int"],
     ["releaseDay", null, "int"],
     ["reviewScoreDesc", null, "str"],
     ["lowRating", "highRating", "decRange"],
@@ -101,6 +102,7 @@
     ["publisher", null, "str"]
   ]);
   var SUPPORTED_BY_CODE = new Map(SUPPORTED_FILTERS.map(([code, highCode, type]) => [code, { highCode, type }]));
+  var OPTIONAL_FILTER_CODES = /* @__PURE__ */ new Set(["cnKeySales"]);
   function createAbortError() {
     const error = new Error("高级筛选请求已取消");
     error.name = "AbortError";
@@ -149,9 +151,8 @@
     }).filter(Boolean).sort(compareSortOrder);
   }
   function hasCompleteMetadata(metadata) {
-    if (metadata.length !== SUPPORTED_FILTERS.length) return false;
     const codes = new Set(metadata.map((group) => group.code));
-    return SUPPORTED_FILTERS.every(([code]) => codes.has(code));
+    return SUPPORTED_FILTERS.every(([code]) => OPTIONAL_FILTER_CODES.has(code) || codes.has(code));
   }
   function mapSteamApp(item, markedItems, markedAppIds) {
     const mapped = { ...item };
