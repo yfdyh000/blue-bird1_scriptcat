@@ -7,6 +7,7 @@ import { createSteamPyLowestListingPriceController } from "./steampy-plus-lowest
 import { createSteamPyPriceFilter } from "./steampy-plus-filter.js";
 import { createSteamPyRatingEnhancer } from "./steampy-plus-rating.js";
 import { createSteamPySaleStartTimeController } from "./steampy-plus-sale-start-time.js";
+import { createWantKeyListController } from "./steampy-plus-want-key-list.js";
 import {
   parseBatchCsv,
   preflightBatch,
@@ -79,10 +80,12 @@ export function startSteamPyPlus({ ajaxHooker, elmGetter, jQuery }) {
     submitBatch,
   });
   const saleStartTime = createSteamPySaleStartTimeController();
+  const wantKeyList = createWantKeyListController({ client: xbootClient, gameTracker });
 
   installSteamPyAjaxHooks({ ajaxHooker, jQuery, onHotGames: rating.setHotGameData });
   libraryManager.registerMenus();
   gameTracker.registerMenus();
+  wantKeyList.registerMenu();
   gameTracker.autoImportFromSteamLibrary();
   elmGetter.selector(jQuery);
 
@@ -96,6 +99,7 @@ export function startSteamPyPlus({ ajaxHooker, elmGetter, jQuery }) {
       rating.injectStyle();
       buyer.startLegacy().then(() => {
         filter.mount();
+        wantKeyList.mount();
         buyer.applyCurrent(pathname);
       });
       legacyActive = true;
@@ -108,6 +112,7 @@ export function startSteamPyPlus({ ajaxHooker, elmGetter, jQuery }) {
       rating.injectStyle();
       buyer.startPro().then(() => {
         filter.mount();
+        wantKeyList.mount();
         buyer.applyCurrent(pathname);
       });
       proActive = true;
