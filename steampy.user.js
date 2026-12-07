@@ -184,6 +184,7 @@
     return mapped;
   }
   var STORAGE_KEY = "steamPyPlusAdvancedFilter";
+  var PAGE_KEY = "steamPyPlusAdvancedFilterPage";
   function saveApplied(state) {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
@@ -196,6 +197,16 @@
     } catch {
       return createEmptyState();
     }
+  }
+  function savePage(pageNumber) {
+    try {
+      localStorage.setItem(PAGE_KEY, String(pageNumber));
+    } catch {
+    }
+  }
+  function loadPage() {
+    const n = Number(localStorage.getItem(PAGE_KEY));
+    return Number.isInteger(n) && n > 0 ? n : 1;
   }
   function createSteamPyAdvancedFilterController({
     fetchFilterMetadata,
@@ -212,6 +223,7 @@
     let draft = createEmptyState();
     let applied = loadApplied();
     let active = false;
+    let currentPage = loadPage();
     let mountToken = 0;
     const requestGenerations = { detail: 0, list: 0, metadata: 0 };
     let pausedDlcControl = null;
@@ -299,6 +311,7 @@
     function refresh(pageNumber = 1) {
       if (!vm?.getGameList) return;
       if (vm.searchForm) vm.searchForm.pageNumber = pageNumber;
+      savePage(pageNumber);
       vm.getGameList();
     }
     async function advancedCdkListApi(searchForm) {
@@ -311,6 +324,7 @@
         );
         if (!Array.isArray(result?.content)) throw new Error("高级筛选返回的数据格式无效");
         mappedAppIds.clear();
+        if (searchForm?.pageNumber) savePage(searchForm.pageNumber);
         return {
           success: true,
           result: {
@@ -563,6 +577,24 @@
         openDialog();
       });
       anchor.append(button);
+      if (Object.keys(applied).length > 0 && !active) {
+        active = true;
+        pauseDlcFilter();
+        patchVm();
+        currentPage = loadPage();
+        if (vm.searchForm) vm.searchForm.pageNumber = currentPage;
+        loadMetadata().then((ok) => {
+          if (!ok) return;
+          vm.getGameList();
+          vm.$nextTick?.(() => {
+            const items = document.querySelectorAll(".ivu-page-item");
+            items.forEach((li) => {
+              const num = li.getAttribute("title");
+              li.classList.toggle("ivu-page-item-active", String(num) === String(currentPage));
+            });
+          });
+        });
+      }
       return true;
     }
     function cleanup() {
