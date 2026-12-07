@@ -138,6 +138,16 @@ function mapSteamApp(item, markedItems, markedAppIds) {
   return mapped;
 }
 
+const STORAGE_KEY = "steamPyPlusAdvancedFilter";
+
+function saveApplied(state) {
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch {}
+}
+
+function loadApplied() {
+  try { return JSON.parse(localStorage.getItem(STORAGE_KEY)) || createEmptyState(); } catch { return createEmptyState(); }
+}
+
 export function createSteamPyAdvancedFilterController({
   fetchFilterMetadata,
   fetchSteamAppList,
@@ -150,7 +160,7 @@ export function createSteamPyAdvancedFilterController({
   let dialog = null;
   let metadata = [];
   let draft = createEmptyState();
-  let applied = createEmptyState();
+  let applied = loadApplied();
   let active = false;
   let mountToken = 0;
   const requestGenerations = { detail: 0, list: 0, metadata: 0 };
@@ -473,6 +483,7 @@ export function createSteamPyAdvancedFilterController({
     });
     const apply = makeButton("应用", () => {
       applied = copyState(draft);
+      saveApplied(applied);
       if (!active) {
         active = true;
         pauseDlcFilter();
@@ -530,7 +541,6 @@ export function createSteamPyAdvancedFilterController({
     metadata = [];
     mappedAppIds.clear();
     draft = createEmptyState();
-    applied = createEmptyState();
   }
 
   return { cleanup, mount };
