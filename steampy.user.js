@@ -74,8 +74,15 @@
   var DLC_CONTROL_SELECTOR = "#steamPyPlusHideDlc";
   var ADVANCED_BUTTON_ID = "steamPyPlusAdvancedFilterButton";
   var ADVANCED_DIALOG_ID = "steamPyPlusAdvancedFilterDialog";
-  var FIXED_SORT = "sp.keyDaily";
-  var FIXED_ORDER = "desc";
+  var SORT_OPTIONS = Object.freeze([
+    { value: "sp.keyDaily", label: "日销量" },
+    { value: "sp.vsRank", label: "热销排名" },
+    { value: "sp.rating", label: "评分" },
+    { value: "sp.sortOrder", label: "默认排序" },
+    { value: "week.cdkCount", label: "周在架销量" },
+    { value: "sa.totalReviews", label: "总评价数" }
+  ]);
+  var DEFAULT_SORT = "sp.keyDaily";
   var SUPPORTED_FILTERS = Object.freeze([
     ["lowAmt", "highAmt", "decRange"],
     ["lowDis", "highDis", "decRange"],
@@ -234,7 +241,7 @@
       const params = {
         pageNumber: source?.pageNumber,
         pageSize: source?.pageSize,
-        sort: FIXED_SORT,
+        sort: applied.sort || DEFAULT_SORT,
         order: FIXED_ORDER
       };
       SUPPORTED_FILTERS.forEach(([code, highCode]) => {
@@ -309,7 +316,7 @@
         order: vm.searchForm?.order
       };
       if (vm.searchForm) {
-        vm.searchForm.sort = FIXED_SORT;
+        vm.searchForm.sort = applied.sort || DEFAULT_SORT;
         vm.searchForm.order = FIXED_ORDER;
       }
       vm.cdkListApi = advancedCdkListApi;
@@ -350,6 +357,24 @@
       if (!dialog) return;
       const body = dialog.querySelector("[data-steam-py-plus-advanced-body]");
       body.replaceChildren();
+      const sortField = document.createElement("label");
+      sortField.style.cssText = "display:flex;align-items:center;gap:.08rem;min-width:2.6rem;grid-column:1/-1;";
+      const sortTitle = document.createElement("span");
+      sortTitle.textContent = "排序";
+      const sortSelect = document.createElement("select");
+      sortSelect.style.cssText = "flex:1;height:.3rem;border:1px solid #dcdee2;border-radius:.04rem;background:#fff;";
+      SORT_OPTIONS.forEach((opt) => {
+        const item = document.createElement("option");
+        item.value = opt.value;
+        item.textContent = opt.label;
+        sortSelect.append(item);
+      });
+      sortSelect.value = draft.sort || DEFAULT_SORT;
+      sortSelect.addEventListener("change", () => {
+        draft.sort = sortSelect.value;
+      });
+      sortField.append(sortTitle, sortSelect);
+      body.append(sortField);
       metadata.forEach((group) => {
         const field = document.createElement("label");
         field.style.cssText = "display:flex;align-items:center;gap:.08rem;min-width:2.6rem;";
@@ -792,7 +817,7 @@
   var BARGAIN_SCAN_ONLY_REVIEWED_STORAGE_KEY = "steamPyPlusBargainOnlyReviewed";
   var BARGAIN_SCAN_SORT_STORAGE_KEY = "steamPyPlusBargainSort";
   var BARGAIN_SCAN_SORT_INPUT_ID = "steamPyPlusBargainSort";
-  var SORT_OPTIONS = [
+  var SORT_OPTIONS2 = [
     { value: "", label: "页面排序" },
     { value: "keyPrice:asc", label: "参考价 低→高" },
     { value: "keyTxAmt:asc", label: "成交价 低→高" },
@@ -1291,7 +1316,7 @@
       sortSelect.id = BARGAIN_SCAN_SORT_INPUT_ID;
       sortSelect.title = "按该字段重新请求游戏列表（选择非“页面排序”时从起始页号开始请求）";
       sortSelect.style.cssText = inputStyle;
-      SORT_OPTIONS.forEach((opt) => {
+      SORT_OPTIONS2.forEach((opt) => {
         const option = document.createElement("option");
         option.value = opt.value;
         option.textContent = opt.label;
@@ -1762,7 +1787,7 @@
   var DEFAULT_FILTER_EXTRA_PAGES = true;
   var LOWEST_LISTING_SORT_STORAGE_KEY = "steamPyPlusLowestListingSort";
   var LOWEST_LISTING_SORT_INPUT_ID = "steamPyPlusLowestListingSort";
-  var SORT_OPTIONS2 = [
+  var SORT_OPTIONS3 = [
     { value: "", label: "页面排序" },
     { value: "keyPrice:asc", label: "参考价 低→高" },
     { value: "keyTxAmt:asc", label: "成交价 低→高" },
@@ -2203,7 +2228,7 @@
       sortSelect.id = LOWEST_LISTING_SORT_INPUT_ID;
       sortSelect.title = "按该字段重新请求游戏列表（选择非“页面排序”时从起始页号开始请求）";
       sortSelect.style.cssText = inputStyle;
-      SORT_OPTIONS2.forEach((opt) => {
+      SORT_OPTIONS3.forEach((opt) => {
         const option = document.createElement("option");
         option.value = opt.value;
         option.textContent = opt.label;
