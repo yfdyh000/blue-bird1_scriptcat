@@ -83,6 +83,7 @@
     { value: "sa.totalReviews", label: "总评价数" }
   ]);
   var DEFAULT_SORT = "sp.keyDaily";
+  var DEFAULT_ORDER = "desc";
   var PRESETS = Object.freeze([
     {
       label: "5元以内精品",
@@ -286,7 +287,7 @@
         pageNumber: source?.pageNumber,
         pageSize: source?.pageSize,
         sort: applied.sort || DEFAULT_SORT,
-        order: FIXED_ORDER
+        order: DEFAULT_ORDER
       };
       SUPPORTED_FILTERS.forEach(([code, highCode]) => {
         params[code] = "";
@@ -363,7 +364,7 @@
       };
       if (vm.searchForm) {
         vm.searchForm.sort = applied.sort || DEFAULT_SORT;
-        vm.searchForm.order = FIXED_ORDER;
+        vm.searchForm.order = DEFAULT_ORDER;
       }
       vm.cdkListApi = advancedCdkListApi;
       vm.chooseTag = function advancedChooseTag(...args) {
@@ -585,12 +586,14 @@
         if (vm.searchForm) vm.searchForm.pageNumber = currentPage;
         loadMetadata().then((ok) => {
           if (!ok) return;
-          vm.getGameList();
-          vm.$nextTick?.(() => {
-            const items = document.querySelectorAll(".ivu-page-item");
-            items.forEach((li) => {
-              const num = li.getAttribute("title");
-              li.classList.toggle("ivu-page-item-active", String(num) === String(currentPage));
+          Promise.resolve(vm.getGameList()).finally(() => {
+            if (vm.searchForm) vm.searchForm.pageNumber = currentPage;
+            vm.$nextTick?.(() => {
+              const items = document.querySelectorAll(".ivu-page-item");
+              items.forEach((li) => {
+                const num = li.getAttribute("title");
+                li.classList.toggle("ivu-page-item-active", String(num) === String(currentPage));
+              });
             });
           });
         });
@@ -2640,7 +2643,7 @@
     if (percent >= 20) return ["多半差评", "negative"];
     return ["特别差评", "very-negative"];
   }
-  function createSteamPyRatingEnhancer({ libraryManager }) {
+  function createSteamPyRatingEnhancer({ libraryManager, fetchSteamGameByAppId }) {
     let hotGameData = { result: { content: [] } };
     const cardAppIds = /* @__PURE__ */ new WeakMap();
     function setHotGameData(data) {
@@ -2720,15 +2723,23 @@
       gameBlock.dataset.steamPyPlusOpenBound = "true";
       gameBlock.addEventListener("mousedown", (event) => {
         if (event.button !== 1 || event.ctrlKey || event.shiftKey) return;
+        event.preventDefault();
+        const openDetail = (gameId2) => {
+          const base = location.pathname.startsWith("/pro/") ? "https://steampy.com/pro/cdKey/cdkDetail" : "https://steampy.com/cdKey/cdkDetail";
+          window.open(`${base}?name=${region}&gameId=${gameId2}`, "_blank");
+        };
         if (gameId) {
-          event.preventDefault();
-          window.open(`https://steampy.com/cdkDetail?name=${region}&gameId=${gameId}`, "_blank");
+          openDetail(gameId);
           return;
         }
         const currentAppId = cardAppIds.get(gameBlock);
-        if (!currentAppId) return;
-        event.preventDefault();
-        window.open(`https://store.steampowered.com/app/${currentAppId}/`, "_blank");
+        if (!currentAppId || !fetchSteamGameByAppId) return;
+        fetchSteamGameByAppId(currentAppId).then((result) => {
+          const resolvedGameId = result?.content?.[0]?.id;
+          if (resolvedGameId) openDetail(resolvedGameId);
+        }).catch(() => {
+          window.open(`https://store.steampowered.com/app/${currentAppId}/`, "_blank");
+        });
       });
     }
     function processCards(gameBlocks, games, extraGames, region = "cn") {
@@ -5045,14 +5056,14 @@
         gameTracker?.autoImportFromSteamLibrary();
       }
     });
-    const rating = createSteamPyRatingEnhancer({ libraryManager });
+    const xbootClient = createSteampyXbootClient({ getAccessToken: readSteampyLocalToken });
+    const rating = createSteamPyRatingEnhancer({ libraryManager, fetchSteamGameByAppId: xbootClient.fetchSteamGameByAppId });
     const filter = createSteamPyPriceFilter({
       libraryManager,
       onApply() {
         buyer.applyCurrent(location.pathname);
       }
     });
-    const xbootClient = createSteampyXbootClient({ getAccessToken: readSteampyLocalToken });
     const advancedFilter = createSteamPyAdvancedFilterController({
       fetchFilterMetadata: xbootClient.fetchFilterMetadata,
       fetchSteamAppList: xbootClient.fetchSteamAppList,

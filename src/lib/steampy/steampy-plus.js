@@ -30,14 +30,14 @@ export function startSteamPyPlus({ ajaxHooker, elmGetter, jQuery }) {
       gameTracker?.autoImportFromSteamLibrary();
     },
   });
-  const rating = createSteamPyRatingEnhancer({ libraryManager });
+  const xbootClient = createSteampyXbootClient({ getAccessToken: readSteampyLocalToken });
+  const rating = createSteamPyRatingEnhancer({ libraryManager, fetchSteamGameByAppId: xbootClient.fetchSteamGameByAppId });
   const filter = createSteamPyPriceFilter({
     libraryManager,
     onApply() {
       buyer.applyCurrent(location.pathname);
     },
   });
-  const xbootClient = createSteampyXbootClient({ getAccessToken: readSteampyLocalToken });
   const advancedFilter = createSteamPyAdvancedFilterController({
     fetchFilterMetadata: xbootClient.fetchFilterMetadata,
     fetchSteamAppList: xbootClient.fetchSteamAppList,

@@ -241,7 +241,7 @@ export function createSteamPyAdvancedFilterController({
       pageNumber: source?.pageNumber,
       pageSize: source?.pageSize,
       sort: applied.sort || DEFAULT_SORT,
-      order: FIXED_ORDER,
+      order: DEFAULT_ORDER,
     };
     SUPPORTED_FILTERS.forEach(([code, highCode]) => {
       params[code] = "";
@@ -322,7 +322,7 @@ export function createSteamPyAdvancedFilterController({
     };
     if (vm.searchForm) {
       vm.searchForm.sort = applied.sort || DEFAULT_SORT;
-      vm.searchForm.order = FIXED_ORDER;
+      vm.searchForm.order = DEFAULT_ORDER;
     }
     vm.cdkListApi = advancedCdkListApi;
     vm.chooseTag = function advancedChooseTag(...args) {
@@ -547,12 +547,14 @@ export function createSteamPyAdvancedFilterController({
       if (vm.searchForm) vm.searchForm.pageNumber = currentPage;
       loadMetadata().then((ok) => {
         if (!ok) return;
-        vm.getGameList();
-        vm.$nextTick?.(() => {
-          const items = document.querySelectorAll(".ivu-page-item");
-          items.forEach((li) => {
-          const num = li.getAttribute("title");
-          li.classList.toggle("ivu-page-item-active", String(num) === String(currentPage));
+        Promise.resolve(vm.getGameList()).finally(() => {
+          if (vm.searchForm) vm.searchForm.pageNumber = currentPage;
+          vm.$nextTick?.(() => {
+            const items = document.querySelectorAll(".ivu-page-item");
+            items.forEach((li) => {
+              const num = li.getAttribute("title");
+              li.classList.toggle("ivu-page-item-active", String(num) === String(currentPage));
+            });
           });
         });
       });

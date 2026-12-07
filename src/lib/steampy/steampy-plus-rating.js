@@ -38,7 +38,7 @@ function getRatingStyle(rating) {
   return ["特别差评", "very-negative"];
 }
 
-export function createSteamPyRatingEnhancer({ libraryManager }) {
+export function createSteamPyRatingEnhancer({ libraryManager, fetchSteamGameByAppId }) {
   let hotGameData = { result: { content: [] } };
   const cardAppIds = new WeakMap();
 
@@ -131,15 +131,20 @@ export function createSteamPyRatingEnhancer({ libraryManager }) {
     gameBlock.dataset.steamPyPlusOpenBound = "true";
     gameBlock.addEventListener("mousedown", (event) => {
       if (event.button !== 1 || event.ctrlKey || event.shiftKey) return;
-      if (gameId) {
-        event.preventDefault();
-        window.open(`https://steampy.com/cdkDetail?name=${region}&gameId=${gameId}`, "_blank");
-        return;
-      }
-      const currentAppId = cardAppIds.get(gameBlock);
-      if (!currentAppId) return;
       event.preventDefault();
-      window.open(`https://store.steampowered.com/app/${currentAppId}/`, "_blank");
+      const openDetail = (gameId) => {
+        const base = location.pathname.startsWith("/pro/") ? "https://steampy.com/pro/cdKey/cdkDetail" : "https://steampy.com/cdKey/cdkDetail";
+        window.open(`${base}?name=${region}&gameId=${gameId}`, "_blank");
+      };
+      if (gameId) { openDetail(gameId); return; }
+      const currentAppId = cardAppIds.get(gameBlock);
+      if (!currentAppId || !fetchSteamGameByAppId) return;
+      fetchSteamGameByAppId(currentAppId).then((result) => {
+        const resolvedGameId = result?.content?.[0]?.id;
+        if (resolvedGameId) openDetail(resolvedGameId);
+      }).catch(() => {
+          window.open(`https://store.steampowered.com/app/${currentAppId}/`, "_blank");
+        });
     });
   }
 
