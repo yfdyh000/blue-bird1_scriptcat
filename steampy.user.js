@@ -83,6 +83,23 @@
     { value: "sa.totalReviews", label: "总评价数" }
   ]);
   var DEFAULT_SORT = "sp.keyDaily";
+  var PRESETS = Object.freeze([
+    {
+      label: "5元以内精品",
+      filters: { lowAmt: 1, highAmt: 5, lowRating: 0.8, lowReview: 100, cnKeySales: 5 },
+      sort: "sp.vsRank"
+    },
+    {
+      label: "5~20元精品",
+      filters: { lowAmt: 5, highAmt: 20, lowRating: 0.8, lowReview: 100, cnKeySales: 5 },
+      sort: "sp.vsRank"
+    },
+    {
+      label: "20~50元精品",
+      filters: { lowAmt: 20, highAmt: 50, lowRating: 0.8, lowReview: 100, cnKeySales: 5 },
+      sort: "sp.vsRank"
+    }
+  ]);
   var SUPPORTED_FILTERS = Object.freeze([
     ["lowAmt", "highAmt", "decRange"],
     ["lowDis", "highDis", "decRange"],
@@ -354,6 +371,32 @@
       dialog?.remove();
       dialog = null;
     }
+    function findOptionIndex(group, value) {
+      if (!group?.options?.length || value === "" || value === null || value === void 0) return void 0;
+      const type = group.type;
+      if (type === "decRange" || type === "intRange") {
+        const low = Number(value);
+        return group.options.findIndex((o) => Number(o.lowValue) === low);
+      }
+      if (type === "int") return group.options.findIndex((o) => Number(o.lowValue) === Number(value));
+      if (type === "str") return group.options.findIndex((o) => String(o.strValue ?? "") === String(value));
+      return void 0;
+    }
+    function applyPreset(preset) {
+      metadata.forEach((group) => {
+        const code = group.code;
+        const value = preset.filters[code];
+        if (value !== void 0) {
+          const index = findOptionIndex(group, value);
+          if (index !== void 0) draft[code] = index;
+          else delete draft[code];
+        } else {
+          delete draft[code];
+        }
+      });
+      draft.sort = preset.sort;
+      renderDialog();
+    }
     function renderDialog() {
       if (!dialog) return;
       const body = dialog.querySelector("[data-steam-py-plus-advanced-body]");
@@ -376,6 +419,17 @@
       });
       sortField.append(sortTitle, sortSelect);
       body.append(sortField);
+      const presetRow = document.createElement("div");
+      presetRow.style.cssText = "display:flex;gap:.08rem;flex-wrap:wrap;grid-column:1/-1;margin-bottom:.08rem;";
+      PRESETS.forEach((preset) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "ivu-btn ivu-btn-default ivu-btn-sm";
+        btn.textContent = preset.label;
+        btn.addEventListener("click", () => applyPreset(preset));
+        presetRow.append(btn);
+      });
+      body.append(presetRow);
       metadata.forEach((group) => {
         const field = document.createElement("label");
         field.style.cssText = "display:flex;align-items:center;gap:.08rem;min-width:2.6rem;";
